@@ -83,7 +83,7 @@ namespace Dino.Ui.Util {
                 string_list.append(text);
             }
 #if Adw_1_4
-            var view = new Adw.ComboRow() { title = combobox_view_model.title };
+            var view = new Adw.ComboRow() { title = combobox_view_model.title, subtitle = combobox_view_model.subtitle ?? "" };
             view.model = string_list;
             combobox_view_model.bind_property("active-item", view, "selected", BindingFlags.SYNC_CREATE | BindingFlags.BIDIRECTIONAL);
 #else

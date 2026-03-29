@@ -29,6 +29,7 @@ namespace Dino.Ui.ViewModel.PreferencesRow {
     }
 
     public class ComboBox : Any {
+        public string subtitle { get; set; }
         public Gee.List<string> items = new ArrayList<string>();
         public int active_item { get; set; }
     }
