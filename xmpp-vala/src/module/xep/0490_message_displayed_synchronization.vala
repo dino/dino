@@ -96,6 +96,7 @@ namespace Xmpp.Xep.MessageDisplayedSynchronization {
         }
 
         public bool is_displayed(Jid conversation_jid, Jid stanza_by, string stanza_id) {
+            if (!stanza_id_bys.contains(conversation_jid)) return false;
             return stanza_id_bys[conversation_jid].equals(stanza_by) && stanza_ids[conversation_jid] == stanza_id;
         }
 
