@@ -27,7 +27,7 @@ namespace Dino.Ui {
             if (participant_display_name != null) {
                 text = @"$participant_display_name: $text";
             }
-            yield notify_content_item(conversation, conversation_display_name, text);
+            notify_content_item(conversation, conversation_display_name, text);
         }
 
         public async void notify_file(FileTransfer file_transfer, Conversation conversation, bool is_image, string conversation_display_name, string? participant_display_name) {
@@ -42,10 +42,10 @@ namespace Dino.Ui {
                 text = @"$participant_display_name: $text";
             }
 
-            yield notify_content_item(conversation, conversation_display_name, text);
+            notify_content_item(conversation, conversation_display_name, text);
         }
 
-        private async void notify_content_item(Conversation conversation, string title, string body) {
+        private void notify_content_item(Conversation conversation, string title, string body) {
             if (!notifications.has_key(conversation)) {
                 notifications[conversation] = new Notification("");
                 notifications[conversation].set_default_action_and_target_value("app.open-conversation", new Variant.int32(conversation.id));
@@ -55,8 +55,10 @@ namespace Dino.Ui {
             notification.set_title(title);
             notification.set_body(body);
             try {
-                notification.set_icon(yield get_conversation_icon(conversation));
-            } catch (Error e) { }
+                notification.set_icon(get_conversation_icon(conversation));
+            } catch (Error e) {
+                warning("Failed creating conversation icon: %s", e.message);
+            }
 
             GLib.Application.get_default().send_notification(conversation.id.to_string(), notifications[conversation]);
 
@@ -83,7 +85,7 @@ namespace Dino.Ui {
             GLib.Application.get_default().send_notification(call.id.to_string(), notification);
         }
 
-        private async void retract_call_notification(Call call, Conversation conversation) {
+        public async void retract_call_notification(Call call, Conversation conversation) {
             GLib.Application.get_default().withdraw_notification(call.id.to_string());
         }
 
@@ -91,8 +93,10 @@ namespace Dino.Ui {
             Notification notification = new Notification(_("Subscription request"));
             notification.set_body(conversation.counterpart.to_string());
             try {
-                notification.set_icon(yield get_conversation_icon(conversation));
-            } catch (Error e) { }
+                notification.set_icon(get_conversation_icon(conversation));
+            } catch (Error e) {
+                warning("Failed creating conversation icon: %s", e.message);
+            }
             notification.set_default_action_and_target_value("app.open-conversation", new Variant.int32(conversation.id));
             notification.add_button_with_target_value(_("Accept"), "app.accept-subscription", conversation.id);
             notification.add_button_with_target_value(_("Deny"), "app.deny-subscription", conversation.id);
@@ -126,8 +130,10 @@ namespace Dino.Ui {
             notification.set_body(body);
 
             try {
-                notification.set_icon(yield get_conversation_icon(direct_conversation));
-            } catch (Error e) { }
+                notification.set_icon(get_conversation_icon(direct_conversation));
+            } catch (Error e) {
+                warning("Failed creating conversation icon: %s", e.message);
+            }
 
             Conversation group_conversation = stream_interactor.get_module(ConversationManager.IDENTITY).create_conversation(room_jid, account, Conversation.Type.GROUPCHAT);
             notification.set_default_action_and_target_value("app.open-muc-join", new Variant.int32(group_conversation.id));
@@ -144,8 +150,10 @@ namespace Dino.Ui {
             notification.set_body(body);
 
             try {
-                notification.set_icon(yield get_conversation_icon(conversation));
-            } catch (Error e) { }
+                notification.set_icon(get_conversation_icon(conversation));
+            } catch (Error e) {
+                warning("Failed creating conversation icon: %s", e.message);
+            }
 
             notification.add_button_with_target_value(_("Deny"), "app.deny-voice-request", conversation.id);
             notification.add_button_with_target_value(_("Accept"), "app.accept-voice-request", conversation.id);
@@ -174,17 +182,22 @@ namespace Dino.Ui {
             }
         }
 
-        private async Icon get_conversation_icon(Conversation conversation) throws Error {
+        private Icon get_conversation_icon(Conversation conversation) throws Error {
             CompatAvatarDrawer drawer = new CompatAvatarDrawer() {
                 model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(conversation),
                 width_request = 40,
                 height_request = 40
             };
             Cairo.ImageSurface surface = drawer.draw_image_surface();
-            Gdk.Pixbuf avatar = Gdk.pixbuf_get_from_surface(surface, 0, 0, surface.get_width(), surface.get_height());
-            uint8[] buffer;
-            avatar.save_to_buffer(out buffer, "png");
-            return new BytesIcon(new Bytes(buffer));
+            ByteArray png = new ByteArray();
+            Cairo.Status status = surface.write_to_png_stream((data) => {
+                png.append(data);
+                return Cairo.Status.SUCCESS;
+            });
+            if (status != Cairo.Status.SUCCESS) {
+                throw new IOError.FAILED("Failed encoding avatar: %s", status.to_string());
+            }
+            return new BytesIcon(ByteArray.free_to_bytes((owned) png));
         }
     }
 }

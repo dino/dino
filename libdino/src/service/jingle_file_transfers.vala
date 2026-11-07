@@ -1,4 +1,3 @@
-using Gdk;
 using Gee;
 
 using Xmpp;

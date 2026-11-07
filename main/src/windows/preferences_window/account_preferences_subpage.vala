@@ -140,10 +140,8 @@ public class Dino.Ui.AccountPreferencesSubpage : Adw.NavigationPage {
     private void show_select_avatar() {
         FileChooserNative chooser = new FileChooserNative(_("Select avatar"), (Window)this.get_root(), FileChooserAction.OPEN, _("Select"), _("Cancel"));
         FileFilter filter = new FileFilter();
-        foreach (PixbufFormat pixbuf_format in Pixbuf.get_formats()) {
-            foreach (string mime_type in pixbuf_format.get_mime_types()) {
-                filter.add_mime_type(mime_type);
-            }
+        foreach (string mime_type in Gly.Loader.get_mime_types()) {
+            filter.add_mime_type(mime_type);
         }
         filter.set_filter_name(_("Images"));
         chooser.add_filter(filter);
@@ -153,8 +151,15 @@ public class Dino.Ui.AccountPreferencesSubpage : Adw.NavigationPage {
         filter.add_pattern("*");
         chooser.add_filter(filter);
 
-        chooser.response.connect(() => {
-            model.set_avatar_file(account, chooser.get_file());
+        chooser.response.connect((response_id) => {
+            if (response_id != Gtk.ResponseType.ACCEPT) return;
+            model.set_avatar_file.begin(account, chooser.get_file(), null, (_, res) => {
+                try {
+                    model.set_avatar_file.end(res);
+                } catch (Error e) {
+                    warning("Failed setting avatar: %s", e.message);
+                }
+            });
         });
 
         chooser.show();

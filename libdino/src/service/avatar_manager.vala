@@ -1,4 +1,3 @@
-using Gdk;
 using Gee;
 
 using Dino.Entities;
@@ -25,7 +24,6 @@ public class AvatarManager : StreamInteractionModule, Object {
     private HashMap<Jid, string> user_avatars = new HashMap<Jid, string>(Jid.hash_func, Jid.equals_func);
     private HashMap<Jid, string> vcard_avatars = new HashMap<Jid, string>(Jid.hash_func, Jid.equals_func);
     private HashSet<string> pending_fetch = new HashSet<string>();
-    private const int MAX_PIXEL = 192;
 
     public static void start(StreamInteractor stream_interactor, Database db) {
         AvatarManager m = new AvatarManager(stream_interactor, db);
@@ -106,36 +104,11 @@ public class AvatarManager : StreamInteractionModule, Object {
         return get_avatar_hash(account, jid) != null;
     }
 
-    public void publish(Account account, File file) {
-        debug("Publish avatar from %s", file.get_uri());
-        FileInputStream file_stream = null;
-        try {
-            file_stream = file.read();
-            Pixbuf pixbuf = new Pixbuf.from_stream(file_stream);
-            if (pixbuf.width >= pixbuf.height && pixbuf.width > MAX_PIXEL) {
-                int dest_height = (int) ((float) MAX_PIXEL / pixbuf.width * pixbuf.height);
-                pixbuf = pixbuf.scale_simple(MAX_PIXEL, dest_height, InterpType.BILINEAR);
-            } else if (pixbuf.height > pixbuf.width && pixbuf.width > MAX_PIXEL) {
-                int dest_width = (int) ((float) MAX_PIXEL / pixbuf.height * pixbuf.width);
-                pixbuf = pixbuf.scale_simple(dest_width, MAX_PIXEL, InterpType.BILINEAR);
-            }
-            uint8[] buffer;
-            pixbuf.save_to_buffer(out buffer, "png");
-            XmppStream stream = stream_interactor.get_stream(account);
-            if (stream != null) {
-                Xmpp.Xep.UserAvatars.publish_png(stream, buffer, pixbuf.width, pixbuf.height);
-                debug("Publishing %u png bytes via user-avatars.", buffer.length);
-            } else {
-                warning("No stream when trying to publish.");
-            }
-        } catch (Error e) {
-            warning(e.message);
-        } finally {
-            try {
-                if (file_stream != null) file_stream.close();
-            } catch (Error e) {
-                // Ignore
-            }
+    public async void publish_png_bytes(Account account, uint8[] buffer, int width, int height) throws IOError {
+        XmppStream? stream = stream_interactor.get_stream(account);
+        if (stream == null) throw new IOError.NOT_CONNECTED("Account is not connected");
+        if (!yield Xmpp.Xep.UserAvatars.publish_png(stream, buffer, width, height)) {
+            throw new IOError.FAILED("Server rejected avatar");
         }
     }
 

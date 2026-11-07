@@ -134,13 +134,13 @@ public class FileImageWidget : Widget {
 
     private void refresh_state() {
         if ((state == EMPTY || state == PREVIEW) && file_transfer.path != null) {
-            load_from_file.begin(file_transfer.get_file(), file_transfer.file_name);
+            load(file_transfer);
             show_image_overlay_toolbar = true;
             this.set_cursor_from_name("zoom-in");
 
             state = IMAGE;
         } else if (state == EMPTY && file_transfer.thumbnails.size > 0) {
-            load_from_thumbnail.begin(file_transfer);
+            load(file_transfer);
 
             transmission_progress.visible = true;
             show_image_overlay_toolbar = false;
@@ -179,57 +179,30 @@ public class FileImageWidget : Widget {
         }
     }
 
-    public async void load_from_file(File file, string file_name) throws GLib.Error {
+    public void load(FileTransfer file_transfer) {
+        File? file = file_transfer.get_file();
         FixedRatioPicture image = create_picture();
 
-        FileInputStream file_stream = null;
-        try {
-            file_stream = file.read();
-            // Work-around because Gtk.Picture does not apply the orientation itself
-            Gdk.Pixbuf? pixbuf = new Pixbuf.from_stream(file_stream);
-            pixbuf = pixbuf.apply_embedded_orientation();
-            image.paintable = Texture.for_pixbuf(pixbuf);
-        } finally {
-            try {
-                if (file_stream != null) file_stream.close();
-            } catch (Error e) {
-                // Ignore
-            }
-        }
-
-        stack.add_child(image);
-        stack.set_visible_child(image);
-    }
-
-    public async void load_from_thumbnail(FileTransfer file_transfer) throws GLib.Error {
-        this.file_transfer = file_transfer;
-
-        Gdk.Pixbuf? pixbuf = null;
+        LazyPaintable paintable = new LazyPaintable();
         foreach (Xep.JingleContentThumbnails.Thumbnail thumbnail in file_transfer.thumbnails) {
-            pixbuf = parse_thumbnail(thumbnail);
-            if (pixbuf != null) {
-                break;
+            try {
+                Gdk.Texture? thumbnail_texture = Texture.from_bytes(thumbnail.data);
+                if (thumbnail_texture != null) {
+                    paintable.set_initial(thumbnail_texture);
+                    break;
+                }
+            } catch (Error e) {
+                debug("Skipped invalid thumbnail of %s: %s", file_transfer.file_name, e.message);
             }
         }
-        if (pixbuf == null) {
-            warning("Can't load thumbnails of file %s", file_transfer.file_name);
-            throw new Error(-1, 0, "Error loading preview image");
-        }
-        // TODO: should this be executed? If yes, before or after scaling
-        pixbuf = pixbuf.apply_embedded_orientation();
-
         if (file_transfer.width > 0 && file_transfer.height > 0) {
-            pixbuf = pixbuf.scale_simple(file_transfer.width, file_transfer.height, InterpType.BILINEAR);
-        } else {
-            warning("Preview: Not scaling image, width: %d, height: %d\n", file_transfer.width, file_transfer.height);
+            paintable.set_intrinsic_size(file_transfer.width, file_transfer.height);
         }
-        if (pixbuf == null) {
-            warning("Can't scale thumbnail %s", file_transfer.file_name);
-            throw new Error(-1, 0, "Error scaling preview image");
+        if (file != null) {
+            paintable.set_loader_for_texture_file(file);
         }
+        image.paintable = paintable;
 
-        FixedRatioPicture image = create_picture();
-        image.paintable = Texture.for_pixbuf(pixbuf);
         stack.add_child(image);
         stack.set_visible_child(image);
     }
@@ -254,21 +227,16 @@ public class FileImageWidget : Widget {
         }
     }
 
-    public static Pixbuf? parse_thumbnail(Xep.JingleContentThumbnails.Thumbnail thumbnail) {
-        MemoryInputStream input_stream = new MemoryInputStream.from_data(thumbnail.data.get_data());
-        return new Pixbuf.from_stream(input_stream);
-    }
-
     public static bool can_display(FileTransfer file_transfer) {
-        return file_transfer.content_type != null && Dino.Util.is_pixbuf_supported_content_type(file_transfer.content_type) &&
+        return file_transfer.content_type != null && Dino.Util.is_glycin_supported_content_type(file_transfer.content_type) &&
                 (file_transfer.state == FileTransfer.State.COMPLETE || file_transfer.thumbnails.size > 0);
     }
 
     private FixedRatioPicture create_picture() {
         if (size == -1) {
             return new FixedRatioPicture() {
-                min_width=100, max_width=600,
-                min_height=100, max_height=300
+                min_width=60, max_width=600,
+                min_height=60, max_height=300
             };
         } else {
             return new FixedRatioPicture() {

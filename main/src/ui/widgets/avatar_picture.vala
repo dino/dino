@@ -339,14 +339,49 @@ public class Dino.Ui.CompatAvatarDrawer {
     }
 
     private Cairo.Surface sub_surface_idx(Cairo.Context ctx, int idx, int width, int height, int font_factor = 1) {
-        ViewModel.AvatarPictureTileModel tile = (ViewModel.AvatarPictureTileModel) this.model.tiles.get_item(idx);
-        Gdk.Pixbuf? avatar = tile.image_file != null ? new Gdk.Pixbuf.from_file(tile.image_file.get_path()) : null;
-        string? name = idx >= 0 ? tile.display_text : "";
-        Gdk.RGBA hex_color = tile.background_color;
+        ViewModel.AvatarPictureTileModel? tile = idx >= 0 ? (ViewModel.AvatarPictureTileModel) this.model.tiles.get_item(idx) : null;
+        Cairo.ImageSurface? avatar = null;
+        if (tile != null && tile.image_file != null) {
+            try {
+                avatar = load_image_surface(tile.image_file);
+            } catch (Error e) {
+                warning("Failed loading avatar %s: %s", tile.image_file.get_path(), e.message);
+            }
+        }
+        string? name = tile != null ? tile.display_text : "";
+        Gdk.RGBA hex_color = tile != null ? tile.background_color : Gdk.RGBA() { red=0.5f, green=0.5f, blue=0.5f, alpha=1.0f };
         return sub_surface(ctx, font_family, avatar, name, hex_color, width, height, font_factor);
     }
 
-    private static Cairo.Surface sub_surface(Cairo.Context ctx, string font_family, Gdk.Pixbuf? avatar, string? name, Gdk.RGBA background_color, int width, int height, int font_factor = 1) {
+    private static Cairo.ImageSurface load_image_surface(File file) throws Error {
+        // Cairo's ARGB32 is premultiplied and stored in native byte order
+        bool little_endian = ByteOrder.HOST == ByteOrder.LITTLE_ENDIAN;
+        Gly.MemoryFormat memory_format = little_endian ? Gly.MemoryFormat.B8G8R8A8_PREMULTIPLIED : Gly.MemoryFormat.A8R8G8B8_PREMULTIPLIED;
+
+        var loader = new Gly.Loader(file);
+        loader.set_accepted_memory_formats(little_endian ? Gly.MemoryFormatSelection.B8G8R8A8_PREMULTIPLIED : Gly.MemoryFormatSelection.A8R8G8B8_PREMULTIPLIED);
+        Gly.Frame frame = loader.load().next_frame();
+        if (frame.get_memory_format() != memory_format) {
+            throw new IOError.NOT_SUPPORTED("Unexpected memory format %s", frame.get_memory_format().to_string());
+        }
+
+        int width = (int) frame.get_width();
+        int height = (int) frame.get_height();
+        uint32 src_stride = frame.get_stride();
+        unowned uint8[] src = frame.get_buf_bytes().get_data();
+
+        var surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, width, height);
+        surface.flush();
+        int dst_stride = surface.get_stride();
+        unowned uint8[] dst = surface.get_data();
+        for (int y = 0; y < height; y++) {
+            Memory.copy((uint8*)dst + y * dst_stride, (uint8*)src + y * src_stride, width * 4);
+        }
+        surface.mark_dirty();
+        return surface;
+    }
+
+    private static Cairo.Surface sub_surface(Cairo.Context ctx, string font_family, Cairo.ImageSurface? avatar, string? name, Gdk.RGBA background_color, int width, int height, int font_factor = 1) {
         Cairo.Surface buffer = new Cairo.Surface.similar(ctx.get_target(), Cairo.Content.COLOR_ALPHA, width, height);
         Cairo.Context bufctx = new Cairo.Context(buffer);
         if (avatar == null) {
@@ -365,19 +400,19 @@ public class Dino.Ui.CompatAvatarDrawer {
             bufctx.set_source_rgba(1, 1, 1, 1);
             bufctx.show_text(text);
         } else {
-            double w_scale = (double) width / avatar.width;
-            double h_scale = (double) height / avatar.height;
+            double w_scale = (double) width / avatar.get_width();
+            double h_scale = (double) height / avatar.get_height();
             double scale = double.max(w_scale, h_scale);
             bufctx.scale(scale, scale);
 
             double x_off = 0, y_off = 0;
             if (scale == h_scale) {
-                x_off = (width / scale - avatar.width) / 2.0;
+                x_off = (width / scale - avatar.get_width()) / 2.0;
             } else {
-                y_off = (height / scale - avatar.height) / 2.0;
+                y_off = (height / scale - avatar.get_height()) / 2.0;
             }
 
-            Gdk.cairo_set_source_pixbuf(bufctx, avatar, x_off, y_off);
+            bufctx.set_source_surface(avatar, x_off, y_off);
             bufctx.get_source().set_filter(Cairo.Filter.BEST);
             bufctx.paint();
         }
@@ -497,7 +532,11 @@ public class Dino.Ui.AvatarPicture : Gtk.Widget {
         public ViewModel.AvatarPictureTileModel? model { get; set; }
         public Gdk.RGBA background_color { get; set; default = Gdk.RGBA(){ red = 1.0f, green = 1.0f, blue = 1.0f, alpha = 0.0f }; }
         public string display_text { get { return label.get_text(); } set { label.set_text(value); } }
-        public File? image_file { get { return picture.file; } set { picture.file = value; } }
+        public File? image_file {
+            set {
+                picture.paintable = value != null ? new LazyPaintable().set_loader_for_texture_file(value) : null;
+            }
+        }
 
         private Binding? background_color_binding;
         private Binding? display_text_binding;

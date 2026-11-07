@@ -24,6 +24,34 @@ public Bytes? get_data_for_uri(string uri) {
     }
 }
 
+public delegate T TaskFunc<T>();
+
+private abstract class ThreadJob {
+    public abstract void run();
+
+    public static void run_in_task(GLib.Task task, GLib.Object? source_object, void* data, Cancellable? cancellable) {
+        ((ThreadJob) data).run();
+        task.return_boolean(true);
+    }
+}
+
+private class TypedThreadJob<T> : ThreadJob {
+    public TaskFunc<T> func;
+    public T? value;
+    public TypedThreadJob(owned TaskFunc<T> func) { this.func = (owned) func; }
+    public override void run() { value = func(); }
+}
+
+public async T run_in_thread<T>(owned TaskFunc<T> func, Cancellable? cancellable = null) throws Error {
+    var job = new TypedThreadJob<T>((owned) func);
+    var task = new GLib.Task(null, cancellable, (source_object, task) => run_in_thread.callback());
+    task.set_task_data(job, null);
+    task.run_in_thread(ThreadJob.run_in_task);
+    yield;
+    task.propagate_boolean();
+    return (owned) job.value;
+}
+
 public abstract class StanzaListener<T> : OrderedListener {
 
     public abstract async bool run(XmppStream stream, T stanza);

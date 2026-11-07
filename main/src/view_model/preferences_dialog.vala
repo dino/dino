@@ -66,8 +66,32 @@ public class Dino.Ui.ViewModel.PreferencesDialog : Object {
         update();
     }
 
-    public void set_avatar_file(Account account, File file) {
-        stream_interactor.get_module(AvatarManager.IDENTITY).publish(account, file);
+    public async void set_avatar_file(Account account, File file, Cancellable? cancellable = null) throws Error {
+        const int MAX_PIXEL = 192;
+        var loader = new Gly.Loader(file);
+        loader.set_accepted_memory_formats(Gly.MemoryFormatSelection.R8G8B8A8_PREMULTIPLIED);
+        var image = yield loader.load_async(cancellable);
+        var frame = yield image.next_frame_async(cancellable);
+        if (frame.get_memory_format() != Gly.MemoryFormat.R8G8B8A8_PREMULTIPLIED) {
+            throw new IOError.NOT_SUPPORTED("Unexpected memory format %s", frame.get_memory_format().to_string());
+        }
+
+        int width = (int) frame.get_width();
+        int height = (int) frame.get_height();
+        int factor = (int.max(width, height) + MAX_PIXEL - 1) / MAX_PIXEL;
+        int dest_width = int.max(1, width / factor);
+        int dest_height = int.max(1, height / factor);
+
+        var creator = new Gly.Creator("image/png");
+        if (factor == 1) {
+            creator.add_frame_with_stride(width, height, frame.get_stride(), frame.get_memory_format(), frame.get_buf_bytes());
+        } else {
+            Bytes pixels = yield run_in_thread<Bytes>(() => Dino.Util.downscale_premultiplied_rgba(frame, dest_width, dest_height));
+            creator.add_frame(dest_width, dest_height, Gly.MemoryFormat.R8G8B8A8, pixels);
+        }
+        Gly.EncodedImage encoded = yield creator.create_async(cancellable);
+        uint8[] buffer = Bytes.unref_to_data(encoded.get_data());
+        yield stream_interactor.get_module(AvatarManager.IDENTITY).publish_png_bytes(account, buffer, dest_width, dest_height);
     }
 
     public void remove_avatar(Account account) {

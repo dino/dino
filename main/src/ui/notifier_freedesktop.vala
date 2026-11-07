@@ -92,7 +92,7 @@ public class Dino.Ui.FreeDesktopNotifier : NotificationProvider, Object {
 
         uint32 replace_id = content_notifications.has_key(conversation) ? content_notifications[conversation] : 0;
         HashTable<string, Variant> hash_table = new HashTable<string, Variant>(null, null);
-        hash_table["image-data"] = yield get_conversation_icon(conversation);
+        hash_table["image-data"] = get_conversation_icon(conversation);
         hash_table["desktop-entry"] = new Variant.string(Dino.Application.get_default().get_application_id());
         hash_table["category"] = new Variant.string("im.received");
         string[] actions = new string[] {"default", "Open conversation"};
@@ -158,7 +158,7 @@ public class Dino.Ui.FreeDesktopNotifier : NotificationProvider, Object {
         string body = Markup.escape_text(conversation.counterpart.to_string());
 
         HashTable<string, Variant> hash_table = new HashTable<string, Variant>(null, null);
-        hash_table["image-data"] = yield get_conversation_icon(conversation);
+        hash_table["image-data"] = get_conversation_icon(conversation);
         hash_table["desktop-entry"] = new Variant.string(Dino.Application.get_default().get_application_id());
         hash_table["category"] = new Variant.string("im");
         string[] actions = new string[] {"default", "Open conversation", "accept", _("Accept"), "deny", _("Deny")};
@@ -225,7 +225,7 @@ public class Dino.Ui.FreeDesktopNotifier : NotificationProvider, Object {
         }
 
         HashTable<string, Variant> hash_table = new HashTable<string, Variant>(null, null);
-        hash_table["image-data"] = yield get_conversation_icon(direct_conversation);
+        hash_table["image-data"] = get_conversation_icon(direct_conversation);
         hash_table["desktop-entry"] = new Variant.string(Dino.Application.get_default().get_application_id());
         hash_table["category"] = new Variant.string("im");
         string[] actions = new string[] {"default", "", "reject", _("Reject"), "accept", _("Accept")};
@@ -259,7 +259,7 @@ public class Dino.Ui.FreeDesktopNotifier : NotificationProvider, Object {
         }
 
         HashTable<string, Variant> hash_table = new HashTable<string, Variant>(null, null);
-        hash_table["image-data"] = yield get_conversation_icon(conversation);
+        hash_table["image-data"] = get_conversation_icon(conversation);
         hash_table["desktop-entry"] = new Variant.string(Dino.Application.get_default().get_application_id());
         hash_table["category"] = new Variant.string("im");
         string[] actions = new string[] {"deny", _("Deny"), "accept", _("Accept")};
@@ -303,17 +303,43 @@ public class Dino.Ui.FreeDesktopNotifier : NotificationProvider, Object {
         } catch (Error e) { }
     }
 
-    private async Variant get_conversation_icon(Conversation conversation) {
+    private Variant get_conversation_icon(Conversation conversation) {
         CompatAvatarDrawer drawer = new CompatAvatarDrawer() {
             model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(conversation),
             width_request = 40,
             height_request = 40
         };
         Cairo.ImageSurface surface = drawer.draw_image_surface();
-        Gdk.Pixbuf avatar = Gdk.pixbuf_get_from_surface(surface, 0, 0, surface.get_width(), surface.get_height());
-        var bytes = avatar.pixel_bytes;
+        int width = surface.get_width();
+        int height = surface.get_height();
+        Bytes bytes = surface_to_rgba(surface);
         var image_bytes = Variant.new_from_data<Bytes>(new VariantType("ay"), bytes.get_data(), true, bytes);
-        return new Variant("(iiibii@ay)", avatar.width, avatar.height, avatar.rowstride, avatar.has_alpha, avatar.bits_per_sample, avatar.n_channels, image_bytes);
+        return new Variant("(iiibii@ay)", width, height, width * 4, true, 8, 4, image_bytes);
+    }
+
+    private static Bytes surface_to_rgba(Cairo.ImageSurface surface) {
+        surface.flush();
+        int width = surface.get_width();
+        int height = surface.get_height();
+        int src_stride = surface.get_stride();
+        unowned uint8[] src = surface.get_data();
+
+        uint8[] dst = new uint8[width * height * 4];
+        int[] argb = ByteOrder.HOST == ByteOrder.LITTLE_ENDIAN ? new int[] { 3, 2, 1, 0 } : new int[] { 0, 1, 2, 3 };
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int offset = y * src_stride + x * 4;
+                uint a = src[offset + argb[0]];
+                int o = (y * width + x) * 4;
+                if (a > 0) {
+                    dst[o] = (uint8) uint.min(255, (src[offset + argb[1]] * 255 + a / 2) / a);
+                    dst[o + 1] = (uint8) uint.min(255, (src[offset + argb[2]] * 255 + a / 2) / a);
+                    dst[o + 2] = (uint8) uint.min(255, (src[offset + argb[3]] * 255 + a / 2) / a);
+                }
+                dst[o + 3] = (uint8) a;
+            }
+        }
+        return new Bytes.take((owned) dst);
     }
 
     private void add_action_listener(uint32 id, string name, owned ListenerFunc func) {

@@ -111,7 +111,7 @@ namespace Dino.Ui {
 
     public static bool all_files_images(Gee.ArrayList<FileTransfer> file_transfers) {
         foreach (FileTransfer file_transfer in file_transfers) {
-            if (!Dino.Util.is_pixbuf_supported_content_type(file_transfer.content_type)) {
+            if (!Dino.Util.is_glycin_supported_content_type(file_transfer.content_type)) {
                 return false;
             }
         }

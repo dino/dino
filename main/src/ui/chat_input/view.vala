@@ -69,7 +69,7 @@ public class View : Box {
         }
         var content_type = new Xmpp.FileContentType.from_file_info(file_info);
 
-        bool is_image = Dino.Util.is_pixbuf_supported_content_type(content_type);
+        bool is_image = Dino.Util.is_glycin_supported_content_type(content_type);
 
         Widget? widget = null;
         if (is_image) {

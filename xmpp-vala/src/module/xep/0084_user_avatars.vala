@@ -3,11 +3,13 @@ namespace Xmpp.Xep.UserAvatars {
     private const string NS_URI_DATA = NS_URI + ":data";
     private const string NS_URI_METADATA = NS_URI + ":metadata";
 
-    public void publish_png(XmppStream stream, uint8[] image, int width, int height) {
+    public async bool publish_png(XmppStream stream, uint8[] image, int width, int height) throws IOError {
         string sha1 = Checksum.compute_for_data(ChecksumType.SHA1, image);
         StanzaNode data_node = new StanzaNode.build("data", NS_URI_DATA).add_self_xmlns()
                 .put_node(new StanzaNode.text(Base64.encode(image)));
-        stream.get_module(Pubsub.Module.IDENTITY).publish.begin(stream, null, NS_URI_DATA, sha1, data_node);
+        if (!yield stream.get_module(Pubsub.Module.IDENTITY).publish(stream, null, NS_URI_DATA, sha1, data_node)) {
+            return false;
+        }
 
         StanzaNode metadata_node = new StanzaNode.build("metadata", NS_URI_METADATA).add_self_xmlns();
         StanzaNode info_node = new StanzaNode.build("info", NS_URI_METADATA)
@@ -17,7 +19,7 @@ namespace Xmpp.Xep.UserAvatars {
                 .put_attribute("height", height.to_string())
                 .put_attribute("type", "image/png");
         metadata_node.put_node(info_node);
-        stream.get_module(Pubsub.Module.IDENTITY).publish.begin(stream, null, NS_URI_METADATA, sha1, metadata_node);
+        return yield stream.get_module(Pubsub.Module.IDENTITY).publish(stream, null, NS_URI_METADATA, sha1, metadata_node);
     }
 
     public void unset_avatar(XmppStream stream, string? hash = null) {
