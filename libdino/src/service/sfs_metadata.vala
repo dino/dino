@@ -78,7 +78,7 @@ namespace Dino {
                 Gly.EncodedImage encoded = yield creator.create_async(null);
 
                 var thumbnail = new Xep.JingleContentThumbnails.Thumbnail();
-                thumbnail.data = encoded.get_data();
+                thumbnail.uri = "data:image/png;base64," + Base64.encode(encoded.get_data().get_data());
                 thumbnail.media_type = MIME_TYPE;
                 thumbnail.width = thumbnail_width;
                 thumbnail.height = thumbnail_height;

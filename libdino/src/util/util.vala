@@ -33,7 +33,7 @@ public class SearchPathGenerator {
                 }
             } else if (gettext_package.has_prefix("dino-")) {
                 // This is a plugin, so fetch from plugin subdir
-                string exec_locale = Path.build_filename(dirname, "..", "plugins", gettext_package.substring(5), "po");
+                string exec_locale = Path.build_filename(dirname, "..", "plugins", gettext_package.offset(5), "po");
                 if (FileUtils.test(Path.build_filename(exec_locale, "en", "LC_MESSAGES", gettext_package + ".mo"), FileTest.IS_REGULAR)) {
                     locale_dir = exec_locale;
                 }
@@ -136,6 +136,20 @@ public static async HashMap<ChecksumType, string> compute_file_hashes(File file,
         ret[checksum_type] = computed_hash;
     }
     return ret;
+}
+
+public Bytes? get_data_for_uri(string? uri, Xep.BitsOfBinary.CidLookup? lookup = null) {
+    if (uri == null) {
+        return null;
+    } else if (uri.has_prefix("cid:") && lookup != null) {
+        string? cid = Xep.BitsOfBinary.cid_from_uri(uri);
+        if (cid == null) return null;
+        return lookup(cid);
+    } else if (uri.has_prefix("data:")) {
+        return Soup.uri_decode_data_uri(uri, null);
+    } else {
+        return null;
+    }
 }
 
 }

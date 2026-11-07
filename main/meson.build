@@ -9,6 +9,7 @@ dependencies = [
     dep_gtk4,
     dep_icu_uc,
     dep_libadwaita,
+    dep_libsoup,
     dep_m,
     dep_xmpp_vala,
     meson.get_compiler('vala').find_library('posix'),

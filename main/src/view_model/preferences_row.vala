@@ -9,7 +9,7 @@ namespace Dino.Ui.ViewModel.PreferencesRow {
         public bool visible { get; set; default=true; }
 
         public string? media_type { get; set; }
-        public string? media_uri { get; set; }
+        public Bytes? media_bytes { get; set; }
     }
 
     public class Text : Any {

@@ -8,14 +8,14 @@ namespace Xmpp.Xep.StatelessFileSharing {
     public static Gee.List<FileShare>? get_file_shares(MessageStanza message) {
         var ret = new ArrayList<FileShare>();
         foreach (StanzaNode file_sharing_node in message.stanza.get_subnodes("file-sharing", NS_URI)) {
-            var metadata = Xep.FileMetadataElement.get_file_metadata(file_sharing_node);
+            var metadata = Xep.FileMetadataElement.get_file_metadata(file_sharing_node, message);
             if (metadata == null) continue;
 
             var sources_node = file_sharing_node.get_subnode("sources", NS_URI);
 
             ret.add(new FileShare() {
                 id = file_sharing_node.get_attribute("id", NS_URI),
-                metadata = Xep.FileMetadataElement.get_file_metadata(file_sharing_node),
+                metadata = metadata,
                 sources = sources_node != null ? get_sources(sources_node) : null
             });
         }

@@ -9,7 +9,7 @@ namespace Dino.Ui.Util {
         var list_store = new GLib.ListStore(typeof(ViewModel.PreferencesRow.Any));
 
         foreach (var field in data_form.fields) {
-            var field_view_model = Util.get_data_form_field_view_model(field);
+            var field_view_model = Util.get_data_form_field_view_model(field, data_form);
             if (field_view_model != null) {
                 list_store.append(field_view_model);
             }
@@ -17,7 +17,7 @@ namespace Dino.Ui.Util {
         return list_store;
     }
 
-public static ViewModel.PreferencesRow.Any? get_data_form_field_view_model(DataForms.DataForm.Field field) {
+public static ViewModel.PreferencesRow.Any? get_data_form_field_view_model(DataForms.DataForm.Field field, DataForms.DataForm? data_form = null) {
     if (field.type_ == DataForms.DataForm.Type.UNKNOWN) return null;
 
     ViewModel.PreferencesRow.Any? view_model = null;
@@ -115,10 +115,18 @@ public static ViewModel.PreferencesRow.Any? get_data_form_field_view_model(DataF
             return null;
     }
 
-    var media_node = field.node.get_subnode("media", "urn:xmpp:media-element");
-    if (media_node != null) {
-        view_model.media_type = media_node.get_attribute("type", "urn:xmpp:media-element");
-        view_model.media_uri = media_node.get_deep_string_content("uri");
+    BitsOfBinary.CidLookup lookup = (cid) => {
+        if (data_form == null || data_form.known_bobs == null) return null;
+        return data_form.known_bobs[cid];
+    };
+    foreach (unowned DataForms.MediaElement.MediaUri media_uri in DataForms.MediaElement.get_media(field)) {
+        if (media_uri.type != null && !Dino.Util.is_glycin_supported_content_type(new Xmpp.FileContentType.from_mime_type(media_uri.type))) continue;
+        var bytes = get_data_for_uri(media_uri.uri, lookup);
+        if (bytes != null) {
+            view_model.media_type = media_uri.type;
+            view_model.media_bytes = bytes;
+            break;
+        }
     }
 
     view_model.title = label;

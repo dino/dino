@@ -54,7 +54,7 @@ namespace Xmpp.Xep.FileMetadataElement {
         }
     }
 
-    public static FileMetadata? get_file_metadata(StanzaNode node) {
+    public static FileMetadata? get_file_metadata(StanzaNode node, MessageStanza? stanza = null) {
         StanzaNode? file_node = node.get_subnode("file", Xep.FileMetadataElement.NS_URI);
         if (file_node == null) return null;
 
@@ -98,7 +98,7 @@ namespace Xmpp.Xep.FileMetadataElement {
         if (length_node != null && length_node.get_string_content() != null) {
             metadata.length = int.parse(length_node.get_string_content());
         }
-        metadata.thumbnails = Xep.JingleContentThumbnails.get_thumbnails(file_node);
+        metadata.thumbnails = Xep.JingleContentThumbnails.get_thumbnails(file_node, stanza);
         metadata.hashes = CryptographicHashes.get_hashes(file_node);
         return metadata;
     }

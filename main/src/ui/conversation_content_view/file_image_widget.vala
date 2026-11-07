@@ -186,7 +186,9 @@ public class FileImageWidget : Widget {
         LazyPaintable paintable = new LazyPaintable();
         foreach (Xep.JingleContentThumbnails.Thumbnail thumbnail in file_transfer.thumbnails) {
             try {
-                Gdk.Texture? thumbnail_texture = Texture.from_bytes(thumbnail.data);
+                Bytes? data = Soup.uri_decode_data_uri(thumbnail.uri, null);
+                if (data == null) continue;
+                Gdk.Texture? thumbnail_texture = Texture.from_bytes(data);
                 if (thumbnail_texture != null) {
                     paintable.set_initial(thumbnail_texture);
                     break;

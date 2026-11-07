@@ -59,10 +59,13 @@ namespace Dino.Ui.Util {
         var entry_view_model = preferences_row as ViewModel.PreferencesRow.Entry;
         if (entry_view_model != null) {
             view = new Adw.EntryRow() { show_apply_button=true };
-            if (preferences_row.media_uri != null) {
-                var bytes = Xmpp.get_data_for_uri(preferences_row.media_uri);
-                Picture picture = new Picture.for_paintable(Texture.from_bytes(bytes));
-                ((Adw.EntryRow) view).add_suffix(picture);
+            if (preferences_row.media_bytes != null) {
+                try {
+                    Picture picture = new Picture.for_paintable(Texture.from_bytes(preferences_row.media_bytes));
+                    ((Adw.EntryRow) view).add_suffix(picture);
+                } catch (Error e) {
+                    warning("Invalid preference picture: %s", e.message);
+                }
             }
             entry_view_model.bind_property("text", view, "text", BindingFlags.SYNC_CREATE | BindingFlags.BIDIRECTIONAL, null_string_to_empty);
             ((Adw.EntryRow) view).apply.connect(() => {

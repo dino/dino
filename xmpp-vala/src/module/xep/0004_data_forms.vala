@@ -8,6 +8,7 @@ public class DataForm {
 
     public StanzaNode stanza_node { get; set; }
     public Gee.List<Field> fields = new ArrayList<Field>();
+    public Map<string, Bytes>? known_bobs;
     public string? form_type = null;
     public string? instructions = null;
     public string? title = null;
