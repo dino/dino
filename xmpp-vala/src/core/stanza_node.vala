@@ -118,13 +118,13 @@ public class StanzaNode : StanzaEntry {
     }
 
     public unowned string? get_attribute(string name, string? ns_uri = null) {
-        string _name = name;
+        unowned string _name = name;
         string? _ns_uri = ns_uri;
         if (_ns_uri == null) {
             if (_name.contains(":")) {
                 var lastIndex = _name.last_index_of_char(':');
                 _ns_uri = _name.substring(0, lastIndex);
-                _name = _name.substring(lastIndex + 1);
+                _name = _name.offset(lastIndex + 1);
             } else {
                 _ns_uri = this.ns_uri;
             }
@@ -168,13 +168,13 @@ public class StanzaNode : StanzaEntry {
     }
 
     public StanzaAttribute? get_attribute_raw(string name, string? ns_uri = null) {
-        string _name = name;
+        unowned string _name = name;
         string? _ns_uri = ns_uri;
         if (_ns_uri == null) {
             if (_name.contains(":")) {
                 var lastIndex = _name.last_index_of_char(':');
                 _ns_uri = _name.substring(0, lastIndex);
-                _name = _name.substring(lastIndex + 1);
+                _name = _name.offset(lastIndex + 1);
             } else {
                 _ns_uri = this.ns_uri;
             }
@@ -216,13 +216,13 @@ public class StanzaNode : StanzaEntry {
     }
 
     public StanzaNode? get_subnode(string name, string? ns_uri = null, bool recurse = false) {
-        string _name = name;
+        unowned string _name = name;
         string? _ns_uri = ns_uri;
         if (ns_uri == null) {
             if (_name.contains(":")) {
                 var lastIndex = _name.last_index_of_char(':');
                 _ns_uri = _name.substring(0, lastIndex);
-                _name = _name.substring(lastIndex + 1);
+                _name = _name.offset(lastIndex + 1);
             } else {
                 _ns_uri = this.ns_uri;
             }
@@ -239,13 +239,13 @@ public class StanzaNode : StanzaEntry {
 
     public Gee.List<StanzaNode> get_subnodes(string name, string? ns_uri = null, bool recurse = false) {
         ArrayList<StanzaNode> ret = new ArrayList<StanzaNode>();
-        string _name = name;
+        unowned string _name = name;
         string? _ns_uri = ns_uri;
         if (ns_uri == null) {
             if (_name.contains(":")) {
                 var lastIndex = _name.last_index_of_char(':');
                 _ns_uri = _name.substring(0, lastIndex);
-                _name = _name.substring(lastIndex + 1);
+                _name = _name.offset(lastIndex + 1);
             } else {
                 _ns_uri = this.ns_uri;
             }
