@@ -14,13 +14,14 @@ public class PgpFileEncryptor : Dino.FileEncryptor, Object {
         return conversation.encryption == Encryption.PGP;
     }
 
-    public FileMeta encrypt_file(Conversation conversation, FileTransfer file_transfer) throws FileSendError {
+    public FileMeta encrypt_file(Conversation conversation, FileTransfer file_transfer, ref InputStream input_stream) throws FileSendError {
         FileMeta file_meta = new FileMeta();
 
         try {
             GPG.Key[] keys = stream_interactor.get_module(Manager.IDENTITY).get_key_fprs(conversation);
             uint8[] enc_content = GPGHelper.encrypt_file(file_transfer.get_file().get_path(), keys, GPG.EncryptFlags.ALWAYS_TRUST, file_transfer.file_name);
-            file_transfer.input_stream = new MemoryInputStream.from_data(enc_content, GLib.free);
+            input_stream.close();
+            input_stream = new MemoryInputStream.from_data(enc_content, GLib.free);
             file_transfer.encryption = Encryption.PGP;
             file_transfer.server_file_name = Xmpp.random_uuid() + ".pgp";
             file_meta.size = enc_content.length;

@@ -45,7 +45,8 @@ public class Module : XmppStreamModule, Iq.Handler {
             }
             conn.handle_open(stream, node, iq);
         } else {
-            if (conn == null || conn.state != Connection.State.CONNECTED) {
+            bool closing = node.name == "close" && conn != null && conn.state == Connection.State.DISCONNECTING;
+            if (conn == null || (conn.state != Connection.State.CONNECTED && !closing)) {
                 stream.get_module(Iq.Module.IDENTITY).send_iq(stream, new Iq.Stanza.error(iq, new ErrorStanza.item_not_found()) { to=iq.from });
                 return;
             }
@@ -103,6 +104,12 @@ public class Connection : IOStream {
     private Output output;
     public override InputStream input_stream { get { return input; } }
     public override OutputStream output_stream { get { return output; } }
+
+    public override async bool close_async(int io_priority = GLib.Priority.DEFAULT, Cancellable? cancellable = null) throws IOError {
+        if (!input.is_closed()) yield input.close_async(io_priority, cancellable);
+        if (!output.is_closed()) yield output.close_async(io_priority, cancellable);
+        return true;
+    }
 
     public enum State {
         WAITING_FOR_CONNECT,
@@ -297,11 +304,12 @@ public class Connection : IOStream {
             .put_attribute("sid", sid);
         Iq.Stanza iq = new Iq.Stanza.set(close) { to=receiver_full_jid };
         stream.get_module(Iq.Module.IDENTITY).send_iq(stream, iq, (stream, iq) => {
-            assert(state == State.DISCONNECTING);
-            if (iq.is_error()) {
-                set_error("disconnecting failed");
-            } else {
-                state = State.DISCONNECTED;
+            if (state == State.DISCONNECTING) {
+                if (iq.is_error()) {
+                    set_error("disconnecting failed");
+                } else {
+                    state = State.DISCONNECTED;
+                }
             }
             stream.get_flag(Flag.IDENTITY).remove_connection(this);
             trigger_read_callback();
@@ -360,7 +368,7 @@ public class Connection : IOStream {
 
     void set_error(string error) {
         if (state != State.WAITING_FOR_CONNECT && state != State.DISCONNECTING && state != State.DISCONNECTED && state != State.ERROR) {
-            close_async.begin();
+            close_impl(null, (success) => {});
         }
         state = State.ERROR;
         this.error = error;
@@ -421,7 +429,7 @@ public class Connection : IOStream {
         }
     }
     public void handle_close(XmppStream stream, StanzaNode close, Iq.Stanza iq) {
-        assert(state == State.CONNECTED);
+        assert(state == State.CONNECTED || state == State.DISCONNECTING);
         stream.get_module(Iq.Module.IDENTITY).send_iq(stream, new Iq.Stanza.result(iq));
         stream.get_flag(Flag.IDENTITY).remove_connection(this);
         input_closed = true;

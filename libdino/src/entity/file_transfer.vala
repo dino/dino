@@ -32,22 +32,6 @@ public class FileTransfer : Object {
     public DateTime? local_time { get; set; }
     public Encryption encryption { get; set; default=Encryption.NONE; }
 
-    private InputStream? input_stream_ = null;
-    public InputStream input_stream {
-        get {
-            if (input_stream_ == null) {
-                File file = File.new_for_path(Path.build_filename(storage_dir, path ?? file_name));
-                try {
-                    input_stream_ = file.read();
-                } catch (Error e) { }
-            }
-            return input_stream_;
-        }
-        set {
-            input_stream_ = value;
-        }
-    }
-
     private string file_name_;
     public string file_name {
         get { return file_name_; }

@@ -62,7 +62,7 @@ public class OmemoFileDecryptor : FileDecryptor, Object {
             SymmetricCipherDecryption cipher = create_symmetric_cipher_decryption("AES-GCM");
             cipher.set_key(key);
             cipher.set_iv(iv);
-            return new ConverterInputStream(encrypted_stream, new SymmetricCipherDecrypter((owned) cipher, 16));
+            return new DecrypterInputStream(encrypted_stream, (owned) cipher, 16);
 
         } catch (Crypto.Error e) {
             throw new FileReceiveError.DECRYPTION_FAILED("OMEMO file decryption error: %s".printf(e.message));

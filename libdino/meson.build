@@ -19,7 +19,7 @@ sources = files(
     'src/dbus/notifications.vala',
     'src/dbus/upower.vala',
     'src/crypto/cipher.vala',
-    'src/crypto/cipher_converter.vala',
+    'src/crypto/cipher_streams.vala',
     'src/crypto/dtls_srtp.vala',
     'src/crypto/error.vala',
     'src/crypto/srtp.vala',

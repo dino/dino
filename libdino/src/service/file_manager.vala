@@ -98,10 +98,10 @@ public class FileManager : StreamInteractionModule, Object {
         }
         file_transfer.file_metadata = metadata;
 
+        InputStream input_stream;
         try {
-            file_transfer.input_stream = yield file.read_async();
-
-            yield fm2.save_file(file_transfer);
+            input_stream = yield file.read_async();
+            yield fm2.save_file(file_transfer, file);
 
             stream_interactor.get_module(FileTransferStorage.IDENTITY).add_file(file_transfer);
             conversation.last_active = file_transfer.time;
@@ -144,7 +144,7 @@ public class FileManager : StreamInteractionModule, Object {
             }
 
             if (file_encryptor != null) {
-                file_meta = file_encryptor.encrypt_file(conversation, file_transfer);
+                file_meta = file_encryptor.encrypt_file(conversation, file_transfer, ref input_stream);
             }
 
             FileSendData file_send_data = yield file_sender.prepare_send_file(conversation, file_transfer, file_meta);
@@ -156,16 +156,16 @@ public class FileManager : StreamInteractionModule, Object {
             file_transfer.state = FileTransfer.State.IN_PROGRESS;
 
             // Update current upload progress in the FileTransfer
-            LimitInputStream? limit_stream = file_transfer.input_stream as LimitInputStream;
+            LimitInputStream? limit_stream = input_stream as LimitInputStream;
             if (limit_stream == null) {
-                limit_stream = new LimitInputStream(file_transfer.input_stream, file_meta.size);
-                file_transfer.input_stream = limit_stream;
+                limit_stream = new LimitInputStream(input_stream, file_meta.size);
+                input_stream = limit_stream;
             }
             if (limit_stream != null) {
                 limit_stream.bind_property("retrieved-bytes", file_transfer, "transferred-bytes", BindingFlags.SYNC_CREATE);
             }
 
-            yield file_sender.send_file(conversation, file_transfer, file_send_data, file_meta);
+            yield file_sender.send_file(conversation, file_transfer, file_send_data, file_meta, input_stream);
             file_transfer.state = FileTransfer.State.COMPLETE;
 
         } catch (Error e) {
@@ -466,7 +466,7 @@ public interface FileSender : Object {
     public abstract async long get_file_size_limit(Conversation conversation);
     public abstract async bool can_send(Conversation conversation, FileTransfer file_transfer);
     public abstract async FileSendData? prepare_send_file(Conversation conversation, FileTransfer file_transfer, FileMeta file_meta) throws FileSendError;
-    public abstract async void send_file(Conversation conversation, FileTransfer file_transfer, FileSendData file_send_data, FileMeta file_meta) throws FileSendError;
+    public abstract async void send_file(Conversation conversation, FileTransfer file_transfer, FileSendData file_send_data, FileMeta file_meta, InputStream input_stream) throws FileSendError;
     public abstract async bool can_encrypt(Conversation conversation, FileTransfer file_transfer);
 
     public abstract int get_id();
@@ -475,7 +475,7 @@ public interface FileSender : Object {
 
 public interface FileEncryptor : Object {
     public abstract bool can_encrypt_file(Conversation conversation, FileTransfer file_transfer);
-    public abstract FileMeta encrypt_file(Conversation conversation, FileTransfer file_transfer) throws FileSendError;
+    public abstract FileMeta encrypt_file(Conversation conversation, FileTransfer file_transfer, ref InputStream input_stream) throws FileSendError;
     public abstract FileSendData? preprocess_send_file(Conversation conversation, FileTransfer file_transfer, FileSendData file_send_data, FileMeta file_meta) throws FileSendError;
 }
 

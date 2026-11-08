@@ -110,7 +110,7 @@ namespace Dino {
             return upload_slot;
         }
 
-        public async void upload(FileTransfer file_transfer, string upload_url, HashMap<string, string> header_fields, int64 upload_size) throws FileSendError {
+        public async void upload(FileTransfer file_transfer, string upload_url, HashMap<string, string> header_fields, int64 upload_size, InputStream input_stream) throws FileSendError {
             Xmpp.XmppStream? stream = stream_interactor.get_stream(file_transfer.account);
             if (stream == null) return;
 
@@ -118,7 +118,7 @@ namespace Dino {
 
             string transfer_host = Uri.parse(upload_url, UriFlags.NONE).get_host();
             put_message.accept_certificate.connect((peer_cert, errors) => { return ConnectionManager.on_invalid_certificate(transfer_host, peer_cert, errors); });
-            put_message.set_request_body(file_transfer.content_type.get_mime_type(), file_transfer.input_stream, (ssize_t) upload_size);
+            put_message.set_request_body(file_transfer.content_type.get_mime_type(), input_stream, (ssize_t) upload_size);
 
             foreach (var entry in header_fields) {
                 put_message.request_headers.append(entry.key, entry.value);
@@ -283,9 +283,9 @@ namespace Dino {
             return send_data;
         }
 
-        public async void send_file(Conversation conversation, FileTransfer file_transfer, FileSendData file_send_data, FileMeta file_meta) throws FileSendError {
+        public async void send_file(Conversation conversation, FileTransfer file_transfer, FileSendData file_send_data, FileMeta file_meta, InputStream input_stream) throws FileSendError {
             HttpFileSendData http_file_send_data = file_send_data as HttpFileSendData;
-            yield http_ft.upload(file_transfer, http_file_send_data.url_up, http_file_send_data.headers, file_meta.size);
+            yield http_ft.upload(file_transfer, http_file_send_data.url_up, http_file_send_data.headers, file_meta.size, input_stream);
 
             http_ft.send_http_file_message(conversation, file_transfer, http_file_send_data.url_down, true);
         }

@@ -4,7 +4,7 @@ using Xmpp.Xep;
 namespace Xmpp.Xep.JingleInBandBytestreams {
 
 private const string NS_URI = "urn:xmpp:jingle:transports:ibb:1";
-private const int DEFAULT_BLOCKSIZE = 4096;
+private const int DEFAULT_BLOCKSIZE = 8096;
 private const int MAX_BLOCKSIZE = 65535;
 
 public class Module : Jingle.Transport, XmppStreamModule {

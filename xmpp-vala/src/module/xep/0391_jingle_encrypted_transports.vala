@@ -93,9 +93,10 @@ public class SecurityParameters : Jingle.SecurityParameters, Object {
         debug("Wrapping stream into encrypted stream for %s/%s", encoding.get_type_uri(), cipher.get_cipher_uri());
         return new EncryptedStream(cipher, secret, stream);
     }
-    public StanzaNode to_security_stanza_node(XmppStream stream, Jid local_full_jid, Jid peer_full_jid) {
+    public StanzaNode to_security_stanza_node(XmppStream stream, string content_name, Jid local_full_jid, Jid peer_full_jid) {
         StanzaNode security = new StanzaNode.build("security", NS_URI)
                 .add_self_xmlns()
+                .put_attribute("name", content_name)
                 .put_attribute("cipher", cipher.get_cipher_uri())
                 .put_attribute("type", encoding.get_type_uri());
         encoding.encode_envelop(stream, local_full_jid, peer_full_jid, this, security);
@@ -121,6 +122,12 @@ private class EncryptedStream : IOStream {
         this.stream = stream;
         input = cipher.wrap_input_stream(stream.input_stream, secret);
         output = cipher.wrap_output_stream(stream.output_stream, secret);
+    }
+
+    public override async bool close_async(int io_priority = GLib.Priority.DEFAULT, Cancellable? cancellable = null) throws IOError {
+        if (!input.is_closed()) yield input.close_async(io_priority, cancellable);
+        if (!output.is_closed()) yield output.close_async(io_priority, cancellable);
+        return true;
     }
 }
 

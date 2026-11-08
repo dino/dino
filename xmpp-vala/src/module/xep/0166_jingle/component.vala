@@ -56,7 +56,7 @@ namespace Xmpp.Xep.Jingle {
         public override async void terminate(bool we_terminated, string? reason_name = null, string? reason_text = null) {
             if (terminated == null) {
                 terminated = (reason_name ?? "") + " - " + (reason_text ?? "") + @"we terminated? $we_terminated";
-                if (stream.ready) {
+                if (stream.ready && stream.exception == null) {
                     try {
                         yield stream.value.close_async();
                     } catch (IOError e) {

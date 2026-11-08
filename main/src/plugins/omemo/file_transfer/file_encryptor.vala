@@ -19,7 +19,7 @@ public class OmemoFileEncryptor : Dino.FileEncryptor, Object {
         return file_transfer.encryption == Encryption.OMEMO;
     }
 
-    public FileMeta encrypt_file(Conversation conversation, FileTransfer file_transfer) throws FileSendError {
+    public FileMeta encrypt_file(Conversation conversation, FileTransfer file_transfer, ref InputStream input_stream) throws FileSendError {
         const uint KEY_SIZE = 32;
         const uint IV_SIZE = 12;
         var omemo_http_file_meta = new OmemoHttpFileMeta();
@@ -39,7 +39,7 @@ public class OmemoFileEncryptor : Dino.FileEncryptor, Object {
             omemo_http_file_meta.key = key;
             omemo_http_file_meta.size = file_transfer.size + 16;
             omemo_http_file_meta.content_type = new FileContentType.from_mime_type("application/octet-stream");
-            file_transfer.input_stream = new ConverterInputStream(file_transfer.input_stream, new SymmetricCipherEncrypter((owned) cipher, 16));
+            input_stream = new EncryptingInputStream(input_stream, (owned) cipher, 16);
         } catch (Crypto.Error error) {
             throw new FileSendError.ENCRYPTION_FAILED("OMEMO file encryption error: %s".printf(error.message));
         } catch (GLib.Error error) {

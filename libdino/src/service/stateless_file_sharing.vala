@@ -174,7 +174,7 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
         // Check if it's a FileTransferGroup
         FileTransferGroup? file_group = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_file_group_by_message_id(message.id, conversation);
         if (file_group != null)  {
-            print("check added file group\n");
+            debug("check added file group");
             foreach (FileTransfer file_transfer in file_group.file_transfers) {
                 Xep.StatelessFileSharing.set_sfs_element(message_stanza, file_transfer.file_sharing_id, file_transfer.file_metadata, file_transfer.sfs_sources);
             }

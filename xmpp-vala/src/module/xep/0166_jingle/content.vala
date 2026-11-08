@@ -149,10 +149,11 @@ public class Xmpp.Xep.Jingle.Content : Object {
     }
 
     public async void select_new_transport() {
-        XmppStream stream = session.stream;
+        Session session_strong = this.session;
+        XmppStream stream = session_strong.stream;
         Transport? new_transport = yield stream.get_module(Module.IDENTITY).select_transport(stream, transport.type_, transport_params.components, peer_full_jid, tried_transport_methods);
         if (new_transport == null) {
-            session.terminate(ReasonElement.FAILED_TRANSPORT, null, "failed transport");
+            session_strong.terminate(ReasonElement.FAILED_TRANSPORT, null, "failed transport");
             // TODO should we only terminate this content or really the whole session?
             return;
         }
@@ -160,12 +161,13 @@ public class Xmpp.Xep.Jingle.Content : Object {
         try {
             transport_params = new_transport.create_transport_parameters(stream, transport_params.components, local_full_jid, peer_full_jid);
         } catch (Error e) {
-            session.terminate(ReasonElement.FAILED_TRANSPORT, null, e.message);
+            session_strong.terminate(ReasonElement.FAILED_TRANSPORT, null, e.message);
             // TODO should we only terminate this content or really the whole session?
             return;
         }
+        this.transport = new_transport;
         set_transport_params(transport_params);
-        session.send_transport_replace(this, transport_params);
+        session_strong.send_transport_replace(this, transport_params);
         state = State.REPLACING_TRANSPORT;
     }
 
@@ -201,6 +203,7 @@ public class Xmpp.Xep.Jingle.Content : Object {
             session.send_transport_reject(this, transport_node);
             return;
         }
+        this.transport = transport;
         set_transport_params(parameters);
         session.send_transport_accept(this, parameters);
 

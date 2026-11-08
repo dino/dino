@@ -89,15 +89,10 @@ public class Module : Jingle.ContentType, XmppStreamModule {
         try {
             session = yield jingle_module.create_session(stream, contents, receiver_full_jid);
 
-            // Wait for the counterpart to accept our offer
-            ulong content_notify_id = 0;
-            content_notify_id = content.notify["state"].connect(() => {
-                if (content.state == Jingle.Content.State.ACCEPTED) {
-                    Idle.add(offer_file_stream.callback);
-                    content.disconnect(content_notify_id);
-                }
-            });
-            yield;
+            // Wait for the counterpart to accept our offer and a transport connection to be established
+            if (!yield wait_for_content_accepted(session, content)) {
+                throw new IOError.FAILED("Jingle session ended before a transport connection was established");
+            }
 
             // Send the file data
             Jingle.StreamingConnection connection = content.component_connections[1] as Jingle.StreamingConnection;
@@ -119,6 +114,33 @@ public class Module : Jingle.ContentType, XmppStreamModule {
 
     public override string get_ns() { return NS_URI; }
     public override string get_id() { return IDENTITY.id; }
+}
+
+// Waits until the content has an established transport connection (possibly after transport fallback).
+// Returns false if the session was terminated before that happened.
+private async bool wait_for_content_accepted(Jingle.Session session, Jingle.Content content) {
+    if (content.state == Jingle.Content.State.ACCEPTED) return true;
+    if (session.state == Jingle.Session.State.ENDED) return false;
+
+    SourceFunc callback = wait_for_content_accepted.callback;
+    bool done = false;
+    ulong content_notify_id = content.notify["state"].connect(() => {
+        if (!done && content.state == Jingle.Content.State.ACCEPTED) {
+            done = true;
+            Idle.add((owned) callback);
+        }
+    });
+    ulong session_terminated_id = session.terminated.connect(() => {
+        if (!done) {
+            done = true;
+            Idle.add((owned) callback);
+        }
+    });
+    yield;
+    content.disconnect(content_notify_id);
+    session.disconnect(session_terminated_id);
+
+    return content.state == Jingle.Content.State.ACCEPTED;
 }
 
 public class SessionInfoType : Jingle.SessionInfoNs, Object {
@@ -242,13 +264,15 @@ private class FileTransferInputStream : InputStream {
     }
 
     public override bool close(Cancellable? cancellable = null) throws IOError {
+        bool result = inner.close(cancellable);
         closed();
-        return inner.close(cancellable);
+        return result;
     }
 
     public override async bool close_async(int io_priority = GLib.Priority.DEFAULT, Cancellable? cancellable = null) throws IOError {
+        bool result = yield inner.close_async(io_priority, cancellable);
         closed();
-        return yield inner.close_async(io_priority, cancellable);
+        return result;
     }
 }
 
@@ -273,19 +297,27 @@ public class FileTransfer : Object {
     public async void accept(XmppStream stream) throws IOError {
         content.accept();
 
-        Jingle.StreamingConnection connection = content.component_connections.values.to_array()[0] as Jingle.StreamingConnection;
+        // Wait for a transport connection to be established (possibly after transport fallback)
+        if (!yield wait_for_content_accepted(session, content)) {
+            throw new IOError.FAILED("Jingle session ended before a transport connection was established");
+        }
+
+        Jingle.StreamingConnection? connection = content.component_connections[1] as Jingle.StreamingConnection;
+        if (connection == null) {
+            throw new IOError.FAILED("No streaming connection for Jingle file-transfer");
+        }
         try {
             IOStream io_stream = yield connection.stream.wait_async();
             FileTransferInputStream ft_stream = new FileTransferInputStream(io_stream.input_stream, size);
-            io_stream.output_stream.close();
+            yield io_stream.output_stream.close_async();
             ft_stream.closed.connect(() => {
                 session.terminate(Jingle.ReasonElement.SUCCESS, null, null);
             });
             this.stream = ft_stream;
         } catch (FutureError.EXCEPTION e) {
-            warning("Error accepting Jingle file-transfer: %s", connection.stream.exception.message);
+            throw new IOError.FAILED("Error accepting Jingle file-transfer: %s", connection.stream.exception.message);
         } catch (FutureError e) {
-            warning("FutureError accepting Jingle file-transfer: %s", e.message);
+            throw new IOError.FAILED("FutureError accepting Jingle file-transfer: %s", e.message);
         }
     }
 

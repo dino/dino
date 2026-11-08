@@ -103,13 +103,13 @@ public class AesGcmCipher : Jet.Cipher, Object {
         SymmetricCipherDecryption cipher = create_symmetric_cipher_decryption("AES-GCM");
         cipher.set_key(secret.transport_key);
         cipher.set_iv(secret.initialization_vector);
-        return new ConverterInputStream(input, new SymmetricCipherDecrypter((owned) cipher, 16));
+        return new DecrypterInputStream(input, (owned) cipher, 16);
     }
     public OutputStream wrap_output_stream(OutputStream output, Jet.TransportSecret secret) requires (secret.transport_key.length == key_size) {
         SymmetricCipherEncryption cipher = create_symmetric_cipher_encryption("AES-GCM");
         cipher.set_key(secret.transport_key);
         cipher.set_iv(secret.initialization_vector);
-        return new ConverterOutputStream(output, new SymmetricCipherEncrypter((owned) cipher, 16));
+        return new EncrypterOutputStream(output, (owned) cipher, 16);
     }
 }
 }

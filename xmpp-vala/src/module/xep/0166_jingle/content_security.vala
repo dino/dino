@@ -12,7 +12,7 @@ namespace Xmpp.Xep.Jingle {
 
     public interface SecurityParameters : Object {
         public abstract string security_ns_uri();
-        public abstract StanzaNode to_security_stanza_node(XmppStream stream, Jid local_full_jid, Jid peer_full_jid);
+        public abstract StanzaNode to_security_stanza_node(XmppStream stream, string content_name, Jid local_full_jid, Jid peer_full_jid);
         public abstract IOStream wrap_stream(IOStream stream);
     }
 }

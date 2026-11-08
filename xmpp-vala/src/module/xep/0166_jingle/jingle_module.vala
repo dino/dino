@@ -133,7 +133,7 @@ namespace Xmpp.Xep.Jingle {
                         .put_node(content.content_params.get_description_node())
                         .put_node(content.transport_params.to_transport_stanza_node("session-initiate"));
                 if (content.security_params != null) {
-                    content_node.put_node(content.security_params.to_security_stanza_node(stream, my_jid, receiver_full_jid));
+                    content_node.put_node(content.security_params.to_security_stanza_node(stream, content.content_name, my_jid, receiver_full_jid));
                 }
                 initiate_jingle_iq.put_node(content_node);
             }

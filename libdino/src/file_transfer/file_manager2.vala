@@ -135,7 +135,7 @@ namespace Dino {
             var upload_slot_data = yield http_ft.request_upload_slot(conversation.account, file_transfer.server_file_name, file_transfer.size, file_transfer.content_type);
 
             // Upload file
-            yield http_ft.upload(file_transfer, upload_slot_data.url_up, upload_slot_data.headers, file_transfer.size);
+            yield http_ft.upload(file_transfer, upload_slot_data.url_up, upload_slot_data.headers, file_transfer.size, file_transfer.get_file().read());
 
             // Wait until we know the server id of the file share message (in MUCs; we get that from the reflected message)
             if (conversation.type_.is_muc_semantic()) {
@@ -158,8 +158,7 @@ namespace Dino {
             FileTransfer file_transfer = yield create_outgoing_file_transfer(file, conversation);
 
             try {
-                file_transfer.input_stream = yield file.read_async();
-                yield save_file(file_transfer);
+                yield save_file(file_transfer, file);
 
                 stream_interactor.get_module(FileTransferStorage.IDENTITY).add_file(file_transfer);
                 conversation.last_active = file_transfer.time;
@@ -196,15 +195,12 @@ namespace Dino {
             return file_transfer;
         }
 
-        public async void save_file(FileTransfer file_transfer) throws FileSendError {
+        public async void save_file(FileTransfer file_transfer, File file) throws FileSendError {
             try {
-                string filename = Random.next_int().to_string("%x") + "_" + file_transfer.file_name;
-                File file = File.new_for_path(Path.build_filename(get_storage_dir(), filename));
-                OutputStream os = file.create(FileCreateFlags.REPLACE_DESTINATION);
-                yield os.splice_async(file_transfer.input_stream, OutputStreamSpliceFlags.CLOSE_SOURCE | OutputStreamSpliceFlags.CLOSE_TARGET);
+                file_transfer.path = Random.next_int().to_string("%x") + "_" + file_transfer.file_name;
+                OutputStream os = file_transfer.get_file().create(FileCreateFlags.REPLACE_DESTINATION);
+                yield os.splice_async(yield file.read_async(), OutputStreamSpliceFlags.CLOSE_SOURCE | OutputStreamSpliceFlags.CLOSE_TARGET);
                 file_transfer.state = FileTransfer.State.COMPLETE;
-                file_transfer.path = filename;
-                file_transfer.input_stream = new LimitInputStream(yield file.read_async(), file_transfer.size);
             } catch (Error e) {
                 throw new FileSendError.SAVE_FAILED("Saving file error: %s".printf(e.message));
             }
