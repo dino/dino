@@ -14,20 +14,24 @@ public class Module : XmppStreamNegotiationModule, WriteNodeFunc {
     public Gee.List<XmppStreamFlag> flags = null;
     private HashMap<int, QueueItem> in_flight_stanzas = new HashMap<int, QueueItem>();
     private Gee.Queue<QueueItem> node_queue = new PriorityQueue<QueueItem>((a, b) => {
-        return a.io_priority - b.io_priority;
+        if (a.io_priority != b.io_priority) return a.io_priority - b.io_priority;
+        return a.seq < b.seq ? -1 : (a.seq > b.seq ? 1 : 0);
     });
 
+    private uint64 next_queue_item_seq = 0;
     private class QueueItem {
         public StanzaNode node;
         public int io_priority;
         public Cancellable? cancellable;
         public Promise<void*> promise;
+        public uint64 seq;
 
-        public QueueItem(StanzaNode node, int io_priority, Cancellable? cancellable) {
+        public QueueItem(StanzaNode node, int io_priority, Cancellable? cancellable, uint64 seq = 0) {
             this.node = node;
             this.io_priority = io_priority;
             this.cancellable = cancellable;
             this.promise = new Promise<void*>();
+            this.seq = seq;
         }
     }
 
@@ -51,7 +55,7 @@ public class Module : XmppStreamNegotiationModule, WriteNodeFunc {
     }
 
     private Future<void*> enqueue_stanza(XmppStream stream, StanzaNode node, int io_priority, Cancellable? cancellable) {
-        var queue_item = new QueueItem(node, io_priority, cancellable);
+        var queue_item = new QueueItem(node, io_priority, cancellable, next_queue_item_seq++);
         node_queue.offer(queue_item);
         check_queue(stream);
         return queue_item.promise.future;
