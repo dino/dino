@@ -87,6 +87,7 @@ sources = files(
     'src/ui/util/preference_group.vala',
     'src/ui/util/size_request_box.vala',
     'src/ui/util/sizing_bin.vala',
+    'src/ui/widgets/account_picker.vala',
     'src/ui/widgets/avatar_picture.vala',
     'src/ui/widgets/date_separator.vala',
     'src/ui/widgets/fixed_ratio_picture.vala',
@@ -103,6 +104,7 @@ sources = files(
     'src/windows/preferences_window/general_preferences_page.vala',
     'src/windows/preferences_window/preferences_dialog.vala',
     'src/windows/conversation_details.vala',
+    'src/windows/create_room_dialog.vala',
 )
 sources += gnome.compile_resources(
     'resources',

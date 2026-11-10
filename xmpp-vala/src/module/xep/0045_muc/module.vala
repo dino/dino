@@ -14,6 +14,13 @@ public const string FEATURE_MODERATED = "muc_moderated";
 public const string FEATURE_NON_ANONYMOUS = "muc_nonanonymous";
 public const string FEATURE_PASSWORD_PROTECTED = "muc_passwordprotected";
 
+public const string ROOMCONFIG_ALLOW_INVITES = "muc#roomconfig_allowinvites";
+public const string ROOMCONFIG_PERSISTENT_ROOM = "muc#roomconfig_persistentroom";
+public const string ROOMCONFIG_MEMBERS_ONLY = "muc#roomconfig_membersonly";
+public const string ROOMCONFIG_WHOIS = "muc#roomconfig_whois";
+public const string ROOMCONFIG_ROOMNAME = "muc#roomconfig_roomname";
+public const string ROOMCONFIG_PUBLIC_ROOM = "muc#roomconfig_publicroom";
+
 public enum MucEnterError {
     PASSWORD_REQUIRED,
     BANNED,

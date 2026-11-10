@@ -238,6 +238,36 @@ public class DataForm {
         fields.add(field);
         stanza_node.put_node(field.node);
     }
+
+    public bool set_bool_if_exists(string name, bool val) {
+        foreach (Xep.DataForms.DataForm.Field field in fields) {
+            if (field.var == name && field.type_ == Xep.DataForms.DataForm.Type.BOOLEAN) {
+                ((Xep.DataForms.DataForm.BooleanField) field).value = val;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public bool set_list_single_if_exists(string name, string val) {
+        foreach (Xep.DataForms.DataForm.Field field in fields) {
+            if (field.var == name && field.type_ == Xep.DataForms.DataForm.Type.LIST_SINGLE) {
+                ((Xep.DataForms.DataForm.ListSingleField) field).value = val;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public bool set_text_single_if_exists(string name, string val) {
+        foreach (Xep.DataForms.DataForm.Field field in fields) {
+            if (field.var == name && field.type_ == Xep.DataForms.DataForm.Type.TEXT_SINGLE) {
+                ((Xep.DataForms.DataForm.TextSingleField) field).value = val;
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 }

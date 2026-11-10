@@ -17,6 +17,7 @@
     <file>conversation_item_widget.ui</file>
     <file>conversation_row.ui</file>
     <file>conversation_view.ui</file>
+    <file>create_room_dialog.ui</file>
     <file>dino-conversation-list-placeholder-arrow.svg</file>
     <file>encryption_preferences_entry.ui</file>
     <file>file_default_widget.ui</file>
@@ -74,6 +75,7 @@
     <file>icons/scalable/status/dino-clock-alt-symbolic.svg</file>
     <file>icons/scalable/status/dino-dialog-warning-symbolic.svg</file>
     <file>icons/scalable/status/dino-double-tick-symbolic.svg</file>
+    <file>icons/scalable/status/dino-globe-symbolic.svg</file>
     <file>icons/scalable/status/dino-face-uncertain-symbolic.svg</file>
     <file>icons/scalable/status/dino-microphone-disabled-symbolic.svg</file>
     <file>icons/scalable/status/dino-party-popper-symbolic.svg</file>

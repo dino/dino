@@ -198,6 +198,13 @@ public class Dino.Ui.Application : Adw.Application, Dino.Application {
         add_action(conference_action);
         set_accels_for_action("app.add_conference", KEY_COMBINATION_ADD_CONFERENCE);
 
+        SimpleAction new_muc_action = new SimpleAction("new_muc", null);
+        new_muc_action.activate.connect(() => {
+            var dialog = new CreateRoomDialog(stream_interactor);
+            dialog.present(window);
+        });
+        add_action(new_muc_action);
+
         SimpleAction accept_muc_invite_action = new SimpleAction("open-muc-join", VariantType.INT32);
         accept_muc_invite_action.activate.connect((variant) => {
             Conversation? conversation = stream_interactor.get_module(ConversationManager.IDENTITY).get_conversation_by_id(variant.get_int32());

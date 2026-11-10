@@ -10,6 +10,10 @@
                 <attribute name="action">app.add_conference</attribute>
                 <attribute name="label" translatable="yes">Join Channel</attribute>
             </item>
+            <item>
+                <attribute name="action">app.new_muc</attribute>
+                <attribute name="label" translatable="yes">Create new Group or Channel</attribute>
+            </item>
         </section>
     </menu>
 </interface>

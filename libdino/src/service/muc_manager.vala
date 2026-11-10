@@ -153,6 +153,59 @@ public class MucManager : StreamInteractionModule, Object {
         return res;
     }
 
+    public async Xep.Muc.JoinResult? create_muc(Account account, Jid muc_jid, string own_nick, bool private_muc, string? muc_name) {
+        XmppStream? stream = stream_interactor.get_stream(account);
+        if (stream == null) return null;
+
+        Xep.Muc.JoinResult? enter_result = yield stream.get_module(Muc.Module.IDENTITY).enter(stream, muc_jid, own_nick, null, null, false, null, null);
+        if (enter_result == null || enter_result.nick == null) return enter_result;
+        if (!enter_result.newly_created) part(account, muc_jid);
+
+        Xep.DataForms.DataForm? data_form = yield stream_interactor.get_module(MucManager.IDENTITY).get_config_form(account, muc_jid);
+        if (data_form == null) return null;
+
+        data_form.set_bool_if_exists(Muc.ROOMCONFIG_ALLOW_INVITES, private_muc);
+        data_form.set_bool_if_exists(Muc.ROOMCONFIG_PERSISTENT_ROOM, true);
+        data_form.set_bool_if_exists(Muc.ROOMCONFIG_MEMBERS_ONLY, private_muc);
+        data_form.set_bool_if_exists(Muc.ROOMCONFIG_PUBLIC_ROOM, !private_muc);
+        data_form.set_list_single_if_exists(Muc.ROOMCONFIG_WHOIS, private_muc ? "anyone" : "moderators");
+        if (muc_name != null) data_form.set_text_single_if_exists(Muc.ROOMCONFIG_ROOMNAME, muc_name);
+
+        yield set_config_form(account, muc_jid, data_form);
+
+        // Use the regular join function to enable some functions and populate data structures
+        yield join(account, muc_jid, own_nick, null, false, null);
+
+        return enter_result;
+    }
+
+    public enum ProbeMucResult {
+        MUC_NOT_EXISTS,
+        SERVER_NOT_FOUND,
+        MUC_EXISTS,
+        OFFLINE,
+        ERROR
+    }
+
+    public async ProbeMucResult probe_muc(Account account, Jid muc_jid) {
+        XmppStream? stream = stream_interactor.get_stream(account);
+        if (stream == null) return ProbeMucResult.OFFLINE;
+
+        ServiceDiscovery.InfoResult? conference_info = yield stream.get_module(Xmpp.Xep.ServiceDiscovery.Module.IDENTITY).request_info(stream, muc_jid);
+        if (conference_info == null) return ProbeMucResult.ERROR;
+
+        if (conference_info.error_stanza == null) {
+            return ProbeMucResult.MUC_EXISTS;
+        } else if (conference_info.error_stanza.condition == ErrorStanza.CONDITION_ITEM_NOT_FOUND) {
+            return ProbeMucResult.MUC_NOT_EXISTS;
+        } else if (conference_info.error_stanza.condition == ErrorStanza.CONDITION_REMOTE_SERVER_NOT_FOUND) {
+            return ProbeMucResult.SERVER_NOT_FOUND;
+        } else {
+            // Some other stanza error
+            return ProbeMucResult.ERROR;
+        }
+    }
+
     public void part(Account account, Jid jid) {
         if (mucs_joined.has_key(account) && mucs_joined[account].contains(jid)) {
             mucs_joined[account].remove(jid);
