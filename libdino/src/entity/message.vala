@@ -111,7 +111,9 @@ public class Message : Object {
         string? real_jid_str = row[db.real_jid.real_jid];
         if (real_jid_str != null) real_jid = Jid.from_string(real_jid_str);
 
-        occupant_db_id = row[db.message_occupant_id.occupant_id];
+        if (!db.message_occupant_id.occupant_id.is_null(row)) {
+            occupant_db_id = row[db.message_occupant_id.occupant_id];
+        }
 
         edit_to = row[db.message_correction.to_stanza_id];
         edit_to_id = row[db.message_correction.to_message_db_id];
@@ -345,6 +347,18 @@ public class Message : Object {
                 .value(db.message_occupant_id.message_id, id)
                 .perform();
         }
+    }
+
+    public bool has_same_sender(Entities.Message message) {
+        if (this.type_ != message.type_) return false;
+
+        if (this.type_ == Entities.Message.Type.CHAT) {
+            return this.from.equals_bare(message.from);
+        } else if (this.type_.is_muc_semantic()) {
+            if (this.occupant_db_id == -1) return false;
+            return this.occupant_db_id == message.occupant_db_id;
+        }
+        return false;
     }
 }
 

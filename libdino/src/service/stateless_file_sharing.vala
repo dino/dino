@@ -74,38 +74,51 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
 
     public async bool try_process_sfs(Entities.Message message, Xmpp.MessageStanza stanza, Conversation conversation) {
         Gee.List<Xep.StatelessFileSharing.FileShare> file_shares = Xep.StatelessFileSharing.get_file_shares(stanza);
-        if (file_shares != null) {
-            // For now, only accept file shares that have at least one supported hash
+        Gee.List<Xep.StatelessFileSharing.SourceAttachment>? source_attachments = Xep.StatelessFileSharing.get_source_attachments(stanza);
+
+        // Process file shares
+        if (file_shares != null && file_shares.size > 0) {
+
+            // For MUCs: A file share must contain a hash if the MUC doesn't support occupant IDs and no source is directly attached
+            // Because in that case, a source would have to be attached later, but there would be no way to check it.
+            if (conversation.type_.is_muc_semantic()) {
+                bool supports_occupant_ids = stream_interactor.get_module(EntityInfo.IDENTITY).has_feature_cached(conversation.account, conversation.counterpart, Xep.OccupantIds.NS_URI);
+                if (!supports_occupant_ids) {
+                    foreach (Xep.StatelessFileSharing.FileShare file_share in file_shares) {
+                        if (file_share.sources == null &&
+                                !Xep.CryptographicHashes.has_supported_hashes(file_share.metadata.hashes)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            var file_transfers = new ArrayList<FileTransfer>();
             foreach (Xep.StatelessFileSharing.FileShare file_share in file_shares) {
-                if (!Xep.CryptographicHashes.has_supported_hashes(file_share.metadata.hashes)) {
-                    return false;
+                var file_transfer = yield create_incoming_file_transfer(conversation, message, file_share.id, file_share.metadata, file_share.sources);
+                if (file_share.sources != null) {
+                    if (fm2.is_sender_trustworthy(file_transfer, conversation) && file_transfer.size < 5000000 && file_transfer.size > 0 ) {
+                        fm.download_file(file_transfer);
+                    }
                 }
+                file_transfers.add(file_transfer);
             }
+            var file_group = new FileTransferGroup() {
+                message_id = message.id,
+                file_transfers = file_transfers
+            };
+            stream_interactor.get_module(FileTransferStorage.IDENTITY).add_file_group(file_group);
 
-            if (file_shares.size > 0) {
-                var file_transfers = new ArrayList<FileTransfer>();
-                foreach (Xep.StatelessFileSharing.FileShare file_share in file_shares) {
-                    var file_transfer = yield create_incoming_file_transfer(conversation, message, file_share.id, file_share.metadata, file_share.sources);
-                    file_transfers.add(file_transfer);
-                    stream_interactor.get_module(FileTransferStorage.IDENTITY).add_file(file_transfer);
-                }
-                var file_group = new FileTransferGroup() {
-                    message_id = message.id,
-                    file_transfers = file_transfers
-                };
-                stream_interactor.get_module(FileTransferStorage.IDENTITY).add_file_group(file_group);
-
-                fm2.received_file_group(file_group, conversation);
-            }
+            fm2.received_file_group(file_group, conversation);
             return true;
         }
 
-        var source_attachments = Xep.StatelessFileSharing.get_source_attachments(stanza);
+        // Process source attachments
         if (source_attachments != null) {
             foreach (var source_attachment in source_attachments) {
-                on_received_sources(stanza.from, conversation, source_attachment.to_message_id, source_attachment.to_file_transfer_id, source_attachment.sources);
-                return true;
+                on_received_sources(conversation, source_attachment.to_message_id, source_attachment.to_file_transfer_id, source_attachment.sources, message);
             }
+            return true;
         }
 
         // Don't process messages that are fallback for legacy clients
@@ -139,23 +152,23 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
         return file_transfer;
     }
 
-    public void on_received_sources(Jid from, Conversation conversation, string attach_to_message_id, string? attach_to_file_id, Gee.List<Xep.StatelessFileSharing.Source> sources) {
-        Message? message = stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_referencing_id(attach_to_message_id, conversation);
-        if (message == null) return;
+    public void on_received_sources(Conversation conversation, string attach_to_message_id, string? attach_to_file_id, Gee.List<Xep.StatelessFileSharing.Source> sources, Entities.Message sources_message) {
+        Message? file_transfer_message = stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_referencing_id(attach_to_message_id, conversation);
+        if (file_transfer_message == null) return;
 
         FileTransfer? file_transfer = null;
         if (attach_to_file_id != null) {
-            file_transfer = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_files_by_message_and_file_id(message.id, attach_to_file_id, conversation);
+            file_transfer = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_files_by_message_and_file_id(file_transfer_message.id, attach_to_file_id, conversation);
         } else {
-            file_transfer = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_file_by_message_id(message.id, conversation);
+            file_transfer = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_file_by_message_id(file_transfer_message.id, conversation);
         }
         if (file_transfer == null) return;
 
         // "If no <hash/> is provided or the <hash/> elements provided use unsupported algorithms, receiving clients MUST ignore
         // any attached sources from other senders and only obtain the file from the sources announced by the original sender."
-        // For now we don't allow source attachments for file shares without hashes. TODO extend this
-        if (Xep.CryptographicHashes.get_supported_hashes(file_transfer.hashes).is_empty) {
-            warning("Ignoring sfs source: No known file hashes");
+        if (!file_transfer_message.has_same_sender(sources_message) &&
+                Xep.CryptographicHashes.get_supported_hashes(file_transfer.hashes).is_empty) {
+            warning("Ignoring SFS source: Different sender and no known file hashes");
             return;
         }
 
@@ -174,7 +187,6 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
         // Check if it's a FileTransferGroup
         FileTransferGroup? file_group = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_file_group_by_message_id(message.id, conversation);
         if (file_group != null)  {
-            debug("check added file group");
             foreach (FileTransfer file_transfer in file_group.file_transfers) {
                 Xep.StatelessFileSharing.set_sfs_element(message_stanza, file_transfer.file_sharing_id, file_transfer.file_metadata, file_transfer.sfs_sources);
             }
