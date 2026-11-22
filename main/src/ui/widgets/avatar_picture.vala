@@ -2,11 +2,345 @@ using Dino.Entities;
 using Gtk;
 using Xmpp;
 
+public class Dino.Ui.AvatarPictureModelService : StreamInteractionModule, Object {
+    public static ModuleIdentity<AvatarPictureModelService> IDENTITY = new ModuleIdentity<AvatarPictureModelService>("avatar_picture_model_service");
+    public string id { get { return IDENTITY.id; } }
+
+    private class Contact {
+        public weak ViewModel.AvatarPictureModel model;
+        public WeakNotify on_model_finalized;
+        public Account account;
+        public Jid jid;
+
+        public ViewModel.AvatarPictureTileModel tile = new ViewModel.AvatarPictureTileModel();
+
+        public Contact(owned WeakNotify on_model_finalized) {
+            this.on_model_finalized = (owned) on_model_finalized;
+        }
+    }
+
+    private class Participant {
+        public weak ViewModel.AvatarPictureModel model;
+        public WeakNotify on_model_finalized;
+        public Conversation conversation;
+        public Jid jid;
+
+        public Jid? primary_avatar_jid;
+        public Jid? secondary_avatar_jid;
+
+        public ViewModel.AvatarPictureTileModel tile = new ViewModel.AvatarPictureTileModel();
+
+        public Participant(owned WeakNotify on_model_finalized) {
+            this.on_model_finalized = (owned) on_model_finalized;
+        }
+    }
+
+    private class Groupchat {
+        public static ViewModel.AvatarPictureTileModel MORE_TILE = new ViewModel.AvatarPictureTileModel() { display_text = "+", background_color = Gdk.RGBA() { red = 0.5f, green = 0.5f, blue = 0.5f, alpha = 1.0f } };
+
+        public weak ViewModel.AvatarPictureModel model;
+        public WeakNotify on_model_finalized;
+        public Conversation conversation;
+
+        public ViewModel.AvatarPictureTileModel room_tile = new ViewModel.AvatarPictureTileModel() { display_text = "#" };
+        public Gee.List<ViewModel.AvatarPictureModel> participants = new Gee.ArrayList<ViewModel.AvatarPictureModel>();
+
+        public Groupchat(owned WeakNotify on_model_finalized) {
+            this.on_model_finalized = (owned) on_model_finalized;
+        }
+    }
+
+    private StreamInteractor stream_interactor;
+    private AvatarManager avatar_manager { owned get { return stream_interactor.get_module(AvatarManager.IDENTITY); } }
+    private MucManager muc_manager { owned get { return stream_interactor.get_module(MucManager.IDENTITY); } }
+    private Gee.HashMap<Account, Gee.HashMap<Jid, Contact>> contacts = new Gee.HashMap<Account, Gee.HashMap<Jid, Contact>>(Account.hash_func, Account.equals_func);
+    private Gee.HashMap<Account, Gee.HashMap<Jid, Participant>> participants =new Gee.HashMap<Account, Gee.HashMap<Jid, Participant>>(Account.hash_func, Account.equals_func);
+    private Gee.HashMap<Account, Gee.HashMap<Jid, Groupchat>> groupchats = new Gee.HashMap<Account, Gee.HashMap<Jid, Groupchat>>(Account.hash_func, Account.equals_func);
+    private Gee.HashMap<Account, Gee.HashMap<Jid, Gee.HashSet<Jid>>> participants_by_avatar_jid = new Gee.HashMap<Account, Gee.HashMap<Jid, Gee.HashSet<Jid>>>(Account.hash_func, Account.equals_func);
+    private Gee.HashMap<Account, Gee.HashMap<Jid, Gee.HashSet<Jid>>> participants_by_room = new Gee.HashMap<Account, Gee.HashMap<Jid, Gee.HashSet<Jid>>>(Account.hash_func, Account.equals_func);
+
+    public static void start(StreamInteractor stream_interactor) {
+        AvatarPictureModelService m = new AvatarPictureModelService(stream_interactor);
+        stream_interactor.add_module(m);
+    }
+
+    private AvatarPictureModelService(StreamInteractor stream_interactor) {
+        this.stream_interactor = stream_interactor;
+        avatar_manager.received_avatar.connect(on_received_avatar);
+        avatar_manager.fetched_avatar.connect(on_received_avatar);
+        stream_interactor.get_module(RosterManager.IDENTITY).updated_roster_item.connect(on_roster_updated);
+        muc_manager.private_room_occupants_updated.connect(on_room_updated);
+        muc_manager.room_info_updated.connect(on_room_updated);
+    }
+
+    public ViewModel.AvatarPictureModel get_model_for_conversation(Conversation conversation) {
+        if (conversation.type_ != Conversation.Type.GROUPCHAT) {
+            return get_model_for_participant(conversation, conversation.counterpart);
+        }
+        Account account = conversation.account;
+        Jid room = conversation.counterpart;
+        Groupchat? groupchat = map_get<Groupchat>(groupchats, account, room);
+        if (groupchat != null) return groupchat.model;
+
+        var model = new ViewModel.AvatarPictureModel() { tiles = new GLib.ListStore(typeof(ViewModel.AvatarPictureTileModel)) };
+        groupchat = new Groupchat((obj) => {
+            Groupchat? g = map_get<Groupchat>(groupchats, account, room);
+            if (g != null && (Object) g.model == obj) map_unset<Groupchat>(groupchats, account, room);
+        });
+        groupchat.model = model;
+        groupchat.conversation = conversation;
+        float[] rgbf = Xep.ConsistentColor.string_to_rgbf(room.to_string());
+        groupchat.room_tile.background_color = Gdk.RGBA() { red = rgbf[0], green = rgbf[1], blue = rgbf[2], alpha = 1.0f};
+        map_set<Groupchat>(groupchats, account, room, groupchat);
+        model.weak_ref(groupchat.on_model_finalized);
+
+        update_groupchat(groupchat);
+        return model;
+    }
+
+    public ViewModel.AvatarPictureModel get_model_for_jid(Account account, Jid jid) {
+        Jid bare_jid = jid.bare_jid;
+        Contact? contact = map_get<Contact>(contacts, account, bare_jid);
+        if (contact != null) return contact.model;
+
+        var model = new ViewModel.AvatarPictureModel() { tiles = new GLib.ListStore(typeof(ViewModel.AvatarPictureTileModel)) };
+        contact = new Contact((obj) => {
+            Contact? c = map_get<Contact>(contacts, account, bare_jid);
+            if (c != null && (Object) c.model == obj) map_unset<Contact>(contacts, account, bare_jid);
+        });
+        contact.model = model;
+        contact.account = account;
+        contact.jid = bare_jid;
+        float[] rgbf = Xep.ConsistentColor.string_to_rgbf(bare_jid.to_string());
+        contact.tile.background_color = Gdk.RGBA() { red = rgbf[0], green = rgbf[1], blue = rgbf[2], alpha = 1.0f};
+        ((GLib.ListStore) model.tiles).append(contact.tile);
+        map_set<Contact>(contacts, account, bare_jid, contact);
+        model.weak_ref(contact.on_model_finalized);
+
+        update_contact_display_text(contact);
+        update_tile_avatar(contact.tile, account, bare_jid, null);
+        return model;
+    }
+
+    public ViewModel.AvatarPictureModel get_model_for_participant(Conversation conversation, Jid jid) {
+        Account account = conversation.account;
+        if (conversation.type_ == Conversation.Type.CHAT || !jid.equals_bare(conversation.counterpart)) {
+            return get_model_for_jid(account, jid);
+        }
+
+        Participant? participant = map_get<Participant>(participants, account, jid);
+        if (participant != null) return participant.model;
+
+        var model = new ViewModel.AvatarPictureModel() { tiles = new GLib.ListStore(typeof(ViewModel.AvatarPictureTileModel)) };
+        participant = new Participant((obj) => {
+            Participant? p = map_get<Participant>(participants, account, jid);
+            if (p != null && (Object) p.model == obj) remove_participant(p);
+        });
+        participant.model = model;
+        participant.conversation = conversation;
+        participant.jid = jid;
+        ((GLib.ListStore) model.tiles).append(participant.tile);
+        map_set<Participant>(participants, account, jid, participant);
+        index_add(participants_by_room, account, conversation.counterpart.bare_jid, jid);
+        model.weak_ref(participant.on_model_finalized);
+
+        update_participant(participant);
+        return model;
+    }
+
+    public static ViewModel.AvatarPictureModel get_model_for_text(string text) {
+        var store = new GLib.ListStore(typeof(ViewModel.AvatarPictureTileModel));
+        store.append(new ViewModel.AvatarPictureTileModel() {
+            display_text = text.get_char(0).toupper().to_string(),
+            background_color = Gdk.RGBA() { red = 0.5f, green = 0.5f, blue = 0.5f, alpha = 1.0f }
+        });
+        return new ViewModel.AvatarPictureModel() { tiles = store };
+    }
+
+    private void remove_participant(Participant participant) {
+        Account account = participant.conversation.account;
+        index_avatar_jids(participant, false);
+        index_remove(participants_by_room, account, participant.conversation.counterpart.bare_jid, participant.jid);
+        map_unset<Participant>(participants, account, participant.jid);
+    }
+
+    private void update_participant(Participant participant) {
+        Account account = participant.conversation.account;
+        Jid jid = participant.jid;
+
+        index_avatar_jids(participant, false);
+        participant.primary_avatar_jid = jid;
+        participant.secondary_avatar_jid = null;
+        string color_id = jid.to_string();
+        Jid? real_jid = muc_manager.get_real_jid(jid, account);
+        if (real_jid != null && muc_manager.is_private_room(account, participant.conversation.counterpart.bare_jid)) {
+            participant.secondary_avatar_jid = jid;
+            participant.primary_avatar_jid = real_jid.bare_jid;
+            color_id = participant.primary_avatar_jid.to_string();
+        } else if (jid.resourcepart != null) {
+            color_id = jid.resourcepart.to_string();
+        }
+        index_avatar_jids(participant, true);
+
+        float[] rgbf = Xep.ConsistentColor.string_to_rgbf(color_id);
+        participant.tile.background_color = Gdk.RGBA() { red = rgbf[0], green = rgbf[1], blue = rgbf[2], alpha = 1.0f};
+        update_participant_display_text(participant);
+        update_tile_avatar(participant.tile, account, participant.primary_avatar_jid, participant.secondary_avatar_jid);
+    }
+
+    private void update_contact_display_text(Contact contact) {
+        string display = Util.get_real_display_name(stream_interactor, contact.account, contact.jid) ?? contact.jid.to_string();
+        contact.tile.display_text = display.get_char(0).toupper().to_string();
+    }
+
+    private void update_participant_display_text(Participant participant) {
+        string display = Util.get_participant_display_name(stream_interactor, participant.conversation, participant.jid);
+        participant.tile.display_text = display.get_char(0).toupper().to_string();
+    }
+
+    private void update_tile_avatar(ViewModel.AvatarPictureTileModel tile, Account account, Jid primary_avatar_jid, Jid? secondary_avatar_jid) {
+        File? file = avatar_manager.get_avatar_file(account, primary_avatar_jid);
+        if (file == null && secondary_avatar_jid != null) {
+            file = avatar_manager.get_avatar_file(account, secondary_avatar_jid);
+        }
+        if (file != null) {
+            tile.image_file = file;
+        } else if (!avatar_manager.has_avatar(account, primary_avatar_jid)
+                && (secondary_avatar_jid == null || !avatar_manager.has_avatar(account, secondary_avatar_jid))) {
+            tile.image_file = null;
+        }
+    }
+
+    private void update_groupchat(Groupchat groupchat) {
+        Conversation conversation = groupchat.conversation;
+        Account account = conversation.account;
+        Jid room = conversation.counterpart;
+        var new_participants = new Gee.ArrayList<ViewModel.AvatarPictureModel>();
+        Object[] items = {};
+        if (avatar_manager.has_avatar(account, room)) {
+            File? file = avatar_manager.get_avatar_file(account, room);
+            if (file != null) {
+                groupchat.room_tile.image_file = file;
+            }
+            items += groupchat.room_tile;
+        } else {
+            groupchat.room_tile.image_file = null;
+            Gee.List<Jid>? occupants = muc_manager.get_other_offline_members(room, account);
+            if (occupants != null && !occupants.is_empty && muc_manager.is_private_room(account, room)) {
+                int count = occupants.size > 4 ? 3 : occupants.size;
+                for (int i = 0; i < count; i++) {
+                    ViewModel.AvatarPictureModel participant = get_model_for_jid(account, occupants[i]);
+                    new_participants.add(participant);
+                    items += participant.tiles.get_item(0);
+                }
+                if (occupants.size > 4) {
+                    items += Groupchat.MORE_TILE;
+                }
+            } else {
+                items += groupchat.room_tile;
+            }
+        }
+        groupchat.participants = new_participants;
+
+        GLib.ListStore store = (GLib.ListStore) groupchat.model.tiles;
+        bool changed = store.get_n_items() != items.length;
+        for (int i = 0; !changed && i < items.length; i++) {
+            if (store.get_item(i) != items[i]) changed = true;
+        }
+        if (changed) {
+            store.splice(0, store.get_n_items(), items);
+        }
+    }
+
+    private void on_received_avatar(Jid jid, Account account) {
+        Contact? contact = map_get<Contact>(contacts, account, jid);
+        if (contact != null) update_tile_avatar(contact.tile, account, contact.jid, null);
+        foreach (Participant participant in get_participants(participants_by_avatar_jid, account, jid)) {
+            update_tile_avatar(participant.tile, account, participant.primary_avatar_jid, participant.secondary_avatar_jid);
+        }
+        Groupchat? groupchat = map_get<Groupchat>(groupchats, account, jid);
+        if (groupchat != null) update_groupchat(groupchat);
+    }
+
+    private void on_roster_updated(Account account, Jid jid) {
+        Contact? contact = map_get<Contact>(contacts, account, jid.bare_jid);
+        if (contact != null) update_contact_display_text(contact);
+    }
+
+    private void on_room_updated(Account account, Jid room) {
+        foreach (Participant participant in get_participants(participants_by_room, account, room.bare_jid)) {
+            update_participant(participant);
+        }
+        Groupchat? groupchat = map_get<Groupchat>(groupchats, account, room.bare_jid);
+        if (groupchat != null) update_groupchat(groupchat);
+    }
+
+    private void index_avatar_jids(Participant participant, bool add) {
+        if (participant.primary_avatar_jid == null) return;
+        Account account = participant.conversation.account;
+        foreach (Jid avatar_jid in new Jid[] { participant.primary_avatar_jid, participant.secondary_avatar_jid }) {
+            if (avatar_jid == null) continue;
+            if (add) {
+                index_add(participants_by_avatar_jid, account, avatar_jid, participant.jid);
+            } else {
+                index_remove(participants_by_avatar_jid, account, avatar_jid, participant.jid);
+            }
+        }
+    }
+
+    private Gee.List<Participant> get_participants(Gee.HashMap<Account, Gee.HashMap<Jid, Gee.HashSet<Jid>>> index, Account account, Jid index_jid) {
+        var list = new Gee.ArrayList<Participant>();
+        Gee.HashSet<Jid>? jids = map_get<Gee.HashSet<Jid>>(index, account, index_jid);
+        if (jids == null) return list;
+        foreach (Jid jid in jids) {
+            Participant? participant = map_get<Participant>(participants, account, jid);
+            if (participant != null) list.add(participant);
+        }
+        return list;
+    }
+
+    private static void index_add(Gee.HashMap<Account, Gee.HashMap<Jid, Gee.HashSet<Jid>>> index, Account account, Jid index_jid, Jid participant) {
+        Gee.HashSet<Jid>? jids = map_get<Gee.HashSet<Jid>>(index, account, index_jid);
+        if (jids == null) {
+            jids = new Gee.HashSet<Jid>(Jid.hash_func, Jid.equals_func);
+            map_set<Gee.HashSet<Jid>>(index, account, index_jid, jids);
+        }
+        jids.add(participant);
+    }
+
+    private static void index_remove(Gee.HashMap<Account, Gee.HashMap<Jid, Gee.HashSet<Jid>>> index, Account account, Jid index_jid, Jid participant) {
+        Gee.HashSet<Jid>? jids = map_get<Gee.HashSet<Jid>>(index, account, index_jid);
+        if (jids == null) return;
+        jids.remove(participant);
+        if (jids.is_empty) map_unset<Gee.HashSet<Jid>>(index, account, index_jid);
+    }
+
+    private static V? map_get<V>(Gee.HashMap<Account, Gee.HashMap<Jid, V>> map, Account account, Jid jid) {
+        if (!map.has_key(account)) return null;
+        return map[account][jid];
+    }
+
+    private static void map_set<V>(Gee.HashMap<Account, Gee.HashMap<Jid, V>> map, Account account, Jid jid, V value) {
+        if (!map.has_key(account)) {
+            map[account] = new Gee.HashMap<Jid, V>(Jid.hash_func, Jid.equals_func);
+        }
+        map[account][jid] = value;
+    }
+
+    private static void map_unset<V>(Gee.HashMap<Account, Gee.HashMap<Jid, V>> map, Account account, Jid jid) {
+        if (!map.has_key(account)) return;
+        map[account].unset(jid);
+        if (map[account].is_empty) map.unset(account);
+    }
+}
+
 public class Dino.Ui.ViewModel.AvatarPictureTileModel : Object {
     public string display_text { get; set; }
     public Gdk.RGBA background_color { get; set; }
+    public Gdk.Paintable? paintable { get; private set; }
 
     private File? _image_file;
+
     [CCode (notify = false)]
     public File? image_file {
         get {
@@ -16,6 +350,12 @@ public class Dino.Ui.ViewModel.AvatarPictureTileModel : Object {
             if (_image_file == value) return;
             if (_image_file != null && value != null && _image_file.equal(value)) return;
             _image_file = value;
+            if (value != null) {
+                if (!(paintable is LazyPaintable)) paintable = new LazyPaintable();
+                ((LazyPaintable)paintable).set_loader_for_texture_file(value);
+            } else {
+                paintable = null;
+            }
             notify_property("image-file");
         }
     }
@@ -24,246 +364,6 @@ public class Dino.Ui.ViewModel.AvatarPictureTileModel : Object {
 public class Dino.Ui.ViewModel.AvatarPictureModel : Object {
     public ListModel tiles { get; set; }
 }
-
-public class Dino.Ui.ViewModel.ConversationParticipantAvatarPictureTileModel : AvatarPictureTileModel {
-    private StreamInteractor stream_interactor;
-    private AvatarManager? avatar_manager { owned get { return stream_interactor == null ? null : stream_interactor.get_module(AvatarManager.IDENTITY); } }
-    private MucManager? muc_manager { owned get { return stream_interactor == null ? null : stream_interactor.get_module(MucManager.IDENTITY); } }
-    private Conversation? conversation;
-    private Jid? primary_avatar_jid;
-    private Jid? secondary_avatar_jid;
-    private Jid? display_name_jid;
-
-    public ConversationParticipantAvatarPictureTileModel(StreamInteractor stream_interactor, Conversation conversation, Jid jid) {
-        this.stream_interactor = stream_interactor;
-
-        set_conversation_participant(conversation, jid);
-
-        stream_interactor.get_module(RosterManager.IDENTITY).updated_roster_item.connect(on_roster_updated);
-        avatar_manager.received_avatar.connect(on_received_avatar);
-        avatar_manager.fetched_avatar.connect(on_received_avatar);
-    }
-
-    public void set_conversation_participant(Conversation conversation, Jid jid) {
-        this.conversation = conversation;
-        this.primary_avatar_jid = jid;
-        this.secondary_avatar_jid = null;
-        this.display_name_jid = jid;
-
-        string color_id = jid.to_string();
-        if (conversation.type_ != Conversation.Type.CHAT && primary_avatar_jid.equals_bare(conversation.counterpart)) {
-            Jid? real_jid = muc_manager.get_real_jid(primary_avatar_jid, conversation.account);
-            if (real_jid != null && muc_manager.is_private_room(conversation.account, conversation.counterpart.bare_jid)) {
-                secondary_avatar_jid = primary_avatar_jid;
-                primary_avatar_jid = real_jid.bare_jid;
-                color_id = primary_avatar_jid.to_string();
-            } else if (jid.resourcepart != null) {
-                color_id = jid.resourcepart.to_string();
-            }
-        } else if (conversation.type_ == Conversation.Type.CHAT) {
-            primary_avatar_jid = jid.bare_jid;
-            color_id = primary_avatar_jid.to_string();
-        }
-        string display = Util.get_participant_display_name(stream_interactor, conversation, display_name_jid);
-        display_text = display.get_char(0).toupper().to_string();
-
-        float[] rgbf = color_id != null ? Xep.ConsistentColor.string_to_rgbf(color_id) : new float[] {0.5f, 0.5f, 0.5f};
-        background_color = Gdk.RGBA() { red = rgbf[0], green = rgbf[1], blue = rgbf[2], alpha = 1.0f};
-
-        update_image_file();
-    }
-
-    private void update_image_file() {
-        File image_file = avatar_manager.get_avatar_file(conversation.account, primary_avatar_jid);
-        if (image_file == null && secondary_avatar_jid != null) {
-            image_file = avatar_manager.get_avatar_file(conversation.account, secondary_avatar_jid);
-        }
-        this.image_file = image_file;
-    }
-
-    private void on_received_avatar(Jid jid, Account account) {
-        if (account.equals(conversation.account) && (jid.equals(primary_avatar_jid) || jid.equals(secondary_avatar_jid))) {
-            update_image_file();
-        }
-    }
-
-    private void on_roster_updated(Account account, Jid jid) {
-        if (account.equals(conversation.account) && jid.equals(display_name_jid)) {
-            string display = Util.get_participant_display_name(stream_interactor, conversation, display_name_jid);
-            display_text = display.get_char(0).toupper().to_string();
-        }
-    }
-}
-
-public class Dino.Ui.ViewModel.CompatAvatarPictureModel : AvatarPictureModel {
-    private StreamInteractor stream_interactor;
-    private AvatarManager? avatar_manager { owned get { return stream_interactor == null ? null : stream_interactor.get_module(AvatarManager.IDENTITY); } }
-    private MucManager? muc_manager { owned get { return stream_interactor == null ? null : stream_interactor.get_module(MucManager.IDENTITY); } }
-    private PresenceManager? presence_manager { owned get { return stream_interactor == null ? null : stream_interactor.get_module(PresenceManager.IDENTITY); } }
-    private ConnectionManager? connection_manager { owned get { return stream_interactor == null ? null : stream_interactor.connection_manager; } }
-    private Conversation? conversation;
-
-    construct {
-        tiles = new GLib.ListStore(typeof(ViewModel.AvatarPictureTileModel));
-    }
-
-    public CompatAvatarPictureModel(StreamInteractor? stream_interactor) {
-        this.stream_interactor = stream_interactor;
-        if (stream_interactor != null) {
-            connect_signals_weak(this);
-        }
-    }
-
-    private static void connect_signals_weak(CompatAvatarPictureModel model_) {
-        WeakRef model_weak = WeakRef(model_);
-        ulong muc_manager_private_room_occupants_updated_handler_id = 0;
-        ulong muc_manager_proom_info_updated_handler_id = 0;
-        ulong avatar_manager_received_avatar_handler_id = 0;
-        ulong avatar_manager_fetched_avatar_handler_id = 0;
-        muc_manager_private_room_occupants_updated_handler_id = model_.muc_manager.private_room_occupants_updated.connect((muc_manager, account, room) => {
-            CompatAvatarPictureModel? model = (CompatAvatarPictureModel) model_weak.get();
-            if (model != null) {
-                model.on_room_updated(account, room);
-            } else if (muc_manager_private_room_occupants_updated_handler_id != 0) {
-                muc_manager.disconnect(muc_manager_private_room_occupants_updated_handler_id);
-                muc_manager_private_room_occupants_updated_handler_id = 0;
-            }
-        });
-        muc_manager_proom_info_updated_handler_id = model_.muc_manager.room_info_updated.connect((muc_manager, account, room) => {
-            CompatAvatarPictureModel? model = (CompatAvatarPictureModel) model_weak.get();
-            if (model != null) {
-                model.on_room_updated(account, room);
-            } else if (muc_manager_proom_info_updated_handler_id != 0) {
-                muc_manager.disconnect(muc_manager_proom_info_updated_handler_id);
-                muc_manager_proom_info_updated_handler_id = 0;
-            }
-        });
-        avatar_manager_received_avatar_handler_id = model_.avatar_manager.received_avatar.connect((avatar_manager, jid, account) => {
-            CompatAvatarPictureModel? model = (CompatAvatarPictureModel) model_weak.get();
-            if (model != null) {
-                model.on_received_avatar(jid, account);
-            } else if (avatar_manager_received_avatar_handler_id != 0) {
-                avatar_manager.disconnect(avatar_manager_received_avatar_handler_id);
-                avatar_manager_received_avatar_handler_id = 0;
-            }
-        });
-        avatar_manager_fetched_avatar_handler_id = model_.avatar_manager.fetched_avatar.connect((avatar_manager, jid, account) => {
-            CompatAvatarPictureModel? model = (CompatAvatarPictureModel) model_weak.get();
-            if (model != null) {
-                model.on_received_avatar(jid, account);
-            } else if (avatar_manager_fetched_avatar_handler_id != 0) {
-                avatar_manager.disconnect(avatar_manager_fetched_avatar_handler_id);
-                avatar_manager_fetched_avatar_handler_id = 0;
-            }
-        });
-    }
-
-    private void on_room_updated(Account account, Jid room) {
-        if (conversation != null && account.equals(conversation.account) && conversation.counterpart.equals_bare(room)) {
-            update_all();
-        }
-    }
-
-    private void on_received_avatar(Jid jid, Account account) {
-        // Only update group chat avatar when the respective jid avatar is actually used in it
-        if (conversation == null || conversation.type_ == Conversation.Type.GROUPCHAT && !jid.is_bare()) return;
-        on_room_updated(account, jid);
-    }
-
-    public CompatAvatarPictureModel set_conversation(Conversation conversation) {
-        if (stream_interactor == null) {
-            critical("set_conversation() used on CompatAvatarPictureModel without stream_interactor");
-            return this;
-        }
-        this.conversation = conversation;
-        update_all();
-        return this;
-    }
-
-    private void update_all() {
-        uint idx = 0;
-        if (conversation.type_ == Conversation.Type.GROUPCHAT) {
-            if (avatar_manager.has_avatar(conversation.account, conversation.counterpart)) {
-                set_internal(idx++, "#", conversation.counterpart.to_string(), avatar_manager.get_avatar_file(conversation.account, conversation.counterpart));
-            } else {
-                Gee.List<Jid>? occupants = muc_manager.get_other_offline_members(conversation.counterpart, conversation.account);
-                if (occupants != null && !occupants.is_empty && muc_manager.is_private_room(conversation.account, conversation.counterpart)) {
-                    int count = occupants.size > 4 ? 3 : occupants.size;
-                    for (int i = 0; i < count; i++) {
-                        set_participant(idx++, conversation, occupants[i]);
-                    }
-                    if (occupants.size > 4) {
-                        set_internal(idx++, "+");
-                    }
-                } else {
-                    set_internal(idx++, "#", conversation.counterpart.to_string());
-                }
-            }
-        } else {
-            set_participant(idx++, conversation, conversation.counterpart);
-        }
-
-        GLib.ListStore store = tiles as GLib.ListStore;
-        if (store.get_n_items() >= idx) {
-            store.splice(idx, store.get_n_items() - idx, {});
-        }
-    }
-
-    public CompatAvatarPictureModel add_participant(Conversation conversation, Jid jid) {
-        set_participant(tiles.get_n_items(), conversation, jid);
-        return this;
-    }
-
-    public AvatarPictureTileModel set_participant(uint idx, Conversation conversation, Jid jid) {
-        if (stream_interactor == null) {
-            error("set_participant() used on CompatAvatarPictureModel without stream_interactor");
-        }
-        GLib.ListStore store = tiles as GLib.ListStore;
-        while (idx >= store.get_n_items()) {
-            store.append(new ViewModel.AvatarPictureTileModel());
-        }
-        var model = store.get_item(idx) as ConversationParticipantAvatarPictureTileModel;
-        if (model == null) {
-            model = new ConversationParticipantAvatarPictureTileModel(stream_interactor, conversation, jid);
-            store.splice(idx, 1, {model});
-        } else {
-            model.set_conversation_participant(conversation, jid);
-        }
-        return model;
-    }
-
-    public CompatAvatarPictureModel add(string display, string? color_id = null, File? image_file = null) {
-        add_internal(display, color_id, image_file);
-        return this;
-    }
-
-    private AvatarPictureTileModel add_internal(string display, string? color_id = null, File? image_file = null) {
-        return set_internal(tiles.get_n_items(), display, color_id, image_file);
-    }
-
-    private AvatarPictureTileModel set_internal(uint idx, string display, string? color_id = null, File? image_file = null) {
-        GLib.ListStore store = tiles as GLib.ListStore;
-        float[] rgbf = color_id != null ? Xep.ConsistentColor.string_to_rgbf(color_id) : new float[] {0.5f, 0.5f, 0.5f};
-        while (idx >= store.get_n_items()) {
-            store.append(new ViewModel.AvatarPictureTileModel());
-        }
-        var model = store.get_item(idx) as ViewModel.AvatarPictureTileModel;
-        if (model == null) {
-            model = new ViewModel.AvatarPictureTileModel() {
-                display_text = display.get_char(0).toupper().to_string(),
-                background_color = Gdk.RGBA() { red = rgbf[0], green = rgbf[1], blue = rgbf[2], alpha = 1.0f},
-                image_file = image_file
-            };
-            store.splice(idx, 1, {model});
-        } else {
-            model.display_text = display.get_char(0).toupper().to_string();
-            model.background_color = Gdk.RGBA() { red = rgbf[0], green = rgbf[1], blue = rgbf[2], alpha = 1.0f};
-            model.image_file = image_file;
-        }
-        return model;
-    }
-}
-
 
 public class Dino.Ui.CompatAvatarDrawer {
     public float radius_percent { get; set; default = 0.2f; }
@@ -354,7 +454,6 @@ public class Dino.Ui.CompatAvatarDrawer {
     }
 
     private static Cairo.ImageSurface load_image_surface(File file) throws Error {
-        // Cairo's ARGB32 is premultiplied and stored in native byte order
         bool little_endian = ByteOrder.HOST == ByteOrder.LITTLE_ENDIAN;
         Gly.MemoryFormat memory_format = little_endian ? Gly.MemoryFormat.B8G8R8A8_PREMULTIPLIED : Gly.MemoryFormat.A8R8G8B8_PREMULTIPLIED;
 
@@ -532,15 +631,15 @@ public class Dino.Ui.AvatarPicture : Gtk.Widget {
         public ViewModel.AvatarPictureTileModel? model { get; set; }
         public Gdk.RGBA background_color { get; set; default = Gdk.RGBA(){ red = 1.0f, green = 1.0f, blue = 1.0f, alpha = 0.0f }; }
         public string display_text { get { return label.get_text(); } set { label.set_text(value); } }
-        public File? image_file {
+        public Gdk.Paintable? paintable {
             set {
-                picture.paintable = value != null ? new LazyPaintable().set_loader_for_texture_file(value) : null;
+                picture.paintable = value;
             }
         }
 
         private Binding? background_color_binding;
         private Binding? display_text_binding;
-        private Binding? image_file_binding;
+        private Binding? paintable_binding;
 
         private Label label = new Label("");
         private Picture picture = new Picture();
@@ -558,25 +657,25 @@ public class Dino.Ui.AvatarPicture : Gtk.Widget {
         private void on_model_changed() {
             if (background_color_binding != null) background_color_binding.unbind();
             if (display_text_binding != null) display_text_binding.unbind();
-            if (image_file_binding != null) image_file_binding.unbind();
+            if (paintable_binding != null) paintable_binding.unbind();
             if (model != null) {
                 background_color_binding = model.bind_property("background-color", this, "background-color", BindingFlags.SYNC_CREATE);
                 display_text_binding = model.bind_property("display-text", this, "display-text", BindingFlags.SYNC_CREATE);
-                image_file_binding = model.bind_property("image-file", this, "image-file", BindingFlags.SYNC_CREATE);
+                paintable_binding = model.bind_property("paintable", this, "paintable", BindingFlags.SYNC_CREATE);
             } else {
                 background_color_binding = null;
                 display_text_binding = null;
-                image_file_binding = null;
+                paintable_binding = null;
             }
         }
 
         public override void dispose() {
             if (background_color_binding != null) background_color_binding.unbind();
             if (display_text_binding != null) display_text_binding.unbind();
-            if (image_file_binding != null) image_file_binding.unbind();
+            if (paintable_binding != null) paintable_binding.unbind();
             background_color_binding = null;
             display_text_binding = null;
-            image_file_binding = null;
+            paintable_binding = null;
             label.unparent();
             picture.unparent();
             base.dispose();

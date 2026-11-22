@@ -99,9 +99,9 @@ namespace Dino.Ui {
             box.add_css_class("video-placeholder-box");
             AvatarPicture avatar = new AvatarPicture() { hexpand=true, vexpand=true, halign=Align.CENTER, valign=Align.CENTER, height_request=100, width_request=100 };
             if (conversation != null) {
-                avatar.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(conversation);
+                avatar.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(conversation);
             } else {
-                avatar.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add("?");
+                avatar.model = AvatarPictureModelService.get_model_for_text("?");
             }
             box.append(avatar);
 

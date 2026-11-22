@@ -62,7 +62,7 @@ public class ConversationSelectorRow : ListBoxRow {
 
         last_content_item = stream_interactor.get_module(ContentItemStore.IDENTITY).get_latest(conversation);
 
-        picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(conversation);
+        picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(conversation);
         conversation.notify["read-up-to-item"].connect(() => update_read());
         conversation.notify["pinned"].connect(() => { update_pinned_icon(); });
 

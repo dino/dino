@@ -71,7 +71,7 @@ public class ListRow : Widget {
             via_label.visible = false;
         }
         name_label.label = display_name;
-        picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(conv);
+        picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(conv);
 
         handler_ids += stream_interactor.get_module(PresenceManager.IDENTITY).show_received.connect((jid, account) => {
             if (account.equals(this.account) && jid.equals_bare(this.jid)) {

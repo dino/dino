@@ -106,27 +106,15 @@ private class MetaChatStateItem : Plugins.MetaConversationItem {
         string new_text = "";
         if (jids.size > 3) {
             new_text = _("%s, %s and %i others are typing…").printf(display_names[0], display_names[1], jids.size - 2);
-            picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor)
-                    .add_participant(conversation, jids[0])
-                    .add_participant(conversation, jids[1])
-                    .add_participant(conversation, jids[2])
-                    .add("+");
         } else if (jids.size == 3) {
             new_text = _("%s, %s and %s are typing…").printf(display_names[0], display_names[1], display_names[2]);
-            picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor)
-                    .add_participant(conversation, jids[0])
-                    .add_participant(conversation, jids[1])
-                    .add_participant(conversation, jids[2]);
         } else if (jids.size == 2) {
             new_text =_("%s and %s are typing…").printf(display_names[0], display_names[1]);
-            picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor)
-                    .add_participant(conversation, jids[0])
-                    .add_participant(conversation, jids[1]);
         } else {
             new_text = _("%s is typing…").printf(display_names[0]);
-            picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor)
-                    .add_participant(conversation, jids[0]);
         }
+        // FIXME: Now shows avatar of first participant in list
+        picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(conversation, jids[0]);
 
         label.label = new_text;
     }

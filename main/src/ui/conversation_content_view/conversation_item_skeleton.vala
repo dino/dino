@@ -63,7 +63,7 @@ public class ConversationItemSkeleton : Plugins.ConversationItemWidgetInterface,
 
         if (item.requires_header) {
             // TODO: For MUC messags, use real jid from message if known
-            avatar_picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add_participant(conversation, item.jid);
+            avatar_picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(conversation, item.jid);
         }
 
         this.notify["show-skeleton"].connect(update_margin);

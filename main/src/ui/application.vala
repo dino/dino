@@ -66,6 +66,7 @@ public class Dino.Ui.Application : Adw.Application, Dino.Application {
                 }
             });
             stream_interactor.get_module(FileManager.IDENTITY).add_metadata_provider(new Util.AudioVideoFileMetadataProvider());
+            AvatarPictureModelService.start(stream_interactor);
         });
 
         activate.connect(() => {

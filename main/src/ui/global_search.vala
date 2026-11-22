@@ -123,10 +123,10 @@ public class GlobalSearch {
                 string display_name;
                 if (suggestion.conversation.type_ == Conversation.Type.GROUPCHAT && !suggestion.conversation.counterpart.equals(suggestion.jid) || suggestion.conversation.type_ == Conversation.Type.GROUPCHAT_PM) {
                     display_name = Util.get_participant_display_name(stream_interactor, suggestion.conversation, suggestion.jid);
-                    avatar.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add_participant(suggestion.conversation, suggestion.jid);
+                    avatar.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(suggestion.conversation, suggestion.jid);
                 } else {
                     display_name = Util.get_conversation_display_name(stream_interactor, suggestion.conversation);
-                    avatar.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(suggestion.conversation);
+                    avatar.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(suggestion.conversation);
                 }
                 if (display_name != suggestion.jid.to_string()) {
                     label.set_markup("%s <span font_weight='light' fgalpha='80%%'>%s</span>".printf(Markup.escape_text(display_name), Markup.escape_text(suggestion.jid.to_string())));
@@ -294,7 +294,7 @@ public class GlobalSearch {
 
     private Grid get_skeleton(MessageItem item) {
         AvatarPicture picture = new AvatarPicture() { height_request=32, width_request=32, margin_end=7, valign=Align.START };
-        picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add_participant(item.conversation, item.jid);
+        picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(item.conversation, item.jid);
         Grid grid = new Grid() { row_homogeneous=false };
         grid.attach(picture, 0, 0, 1, 2);
 

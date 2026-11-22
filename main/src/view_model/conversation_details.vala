@@ -28,7 +28,7 @@ public class Dino.Ui.ViewModel.ConversationDetails : Object {
         OFF
     }
 
-    public ViewModel.CompatAvatarPictureModel avatar { get; set; }
+    public ViewModel.AvatarPictureModel avatar { get; set; }
     public string name { get; set; }
     public bool pinned { get; set; }
 
@@ -114,7 +114,7 @@ public class Dino.Ui.Model.ConferenceMember : Object {
 }
 
 public class Dino.Ui.ViewModel.ConferenceMemberListRow : Object {
-    public ViewModel.CompatAvatarPictureModel avatar { get; set; }
+    public ViewModel.AvatarPictureModel avatar { get; set; }
     public string name { get; set; }
     public string jid { get; set; }
     public Xmpp.Xep.Muc.Affiliation affiliation { get; set; }

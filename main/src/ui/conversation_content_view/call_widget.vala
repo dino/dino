@@ -99,12 +99,12 @@ namespace Dino.Ui {
 
             foreach (Jid counterpart in call.counterparts) {
                 AvatarPicture picture = new AvatarPicture() { margin_top=2 };
-                picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add_participant(conversation, counterpart.bare_jid);
+                picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_jid(conversation.account, counterpart);
                 multiparty_peer_box.append(picture);
                 multiparty_peer_widgets.add(picture);
             }
             AvatarPicture picture2 = new AvatarPicture() { margin_top=2 };
-            picture2.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add_participant(conversation, call.account.bare_jid);
+            picture2.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_jid(call.account, call.account.bare_jid);
             multiparty_peer_box.append(picture2);
             multiparty_peer_widgets.add(picture2);
 

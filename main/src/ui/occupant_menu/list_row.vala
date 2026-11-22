@@ -26,12 +26,12 @@ public class ListRow : Object {
         this.jid = jid;
 
         name_label.label = Util.get_participant_display_name(stream_interactor, conversation, jid);
-        picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add_participant(conversation, jid);
+        picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(conversation, jid);
     }
 
     public ListRow.label(string c, string text) {
         name_label.label = text;
-        picture.model = new ViewModel.CompatAvatarPictureModel(null).add(c);
+        picture.model = AvatarPictureModelService.get_model_for_text(c);
     }
 
     public Widget get_widget() {

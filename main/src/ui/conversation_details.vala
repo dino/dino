@@ -29,14 +29,14 @@ namespace Dino.Ui.ConversationDetails {
 
     public void bind_dialog(Model.ConversationDetails model, ViewModel.ConversationDetails view_model, StreamInteractor stream_interactor) {
         // Set some data once
-        view_model.avatar = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(model.conversation);
+        view_model.avatar = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(model.conversation);
         view_model.show_blocked = model.conversation.type_ == Conversation.Type.CHAT && stream_interactor.get_module(BlockingManager.IDENTITY).is_supported(model.conversation.account);
         view_model.members_sorted.set_model(model.members);
         view_model.members.set_map_func((item) => {
             var conference_member = (Ui.Model.ConferenceMember) item;
             Jid? nick_jid = stream_interactor.get_module(MucManager.IDENTITY).get_occupant_jid(model.conversation.account, model.conversation.counterpart, conference_member.jid);
             return new Ui.ViewModel.ConferenceMemberListRow() {
-                avatar = new ViewModel.CompatAvatarPictureModel(stream_interactor).add_participant(model.conversation, conference_member.jid),
+                avatar = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(model.conversation, nick_jid ?? conference_member.jid),
                 name = nick_jid != null ? nick_jid.resourcepart : conference_member.jid.localpart,
                 jid = conference_member.jid.to_string(),
                 affiliation = conference_member.affiliation

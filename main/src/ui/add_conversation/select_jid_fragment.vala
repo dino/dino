@@ -132,7 +132,7 @@ public class SelectJidFragment : Gtk.Box {
             } else {
                 via_label.visible = false;
             }
-            picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).add("+");
+            picture.model = AvatarPictureModelService.get_model_for_text("+");
         }
     }
 }

@@ -184,7 +184,7 @@ namespace Dino.Ui {
 
         private Icon get_conversation_icon(Conversation conversation) throws Error {
             CompatAvatarDrawer drawer = new CompatAvatarDrawer() {
-                model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(conversation),
+                model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(conversation),
                 width_request = 40,
                 height_request = 40
             };

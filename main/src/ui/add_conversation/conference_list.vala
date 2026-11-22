@@ -113,7 +113,7 @@ internal class ConferenceListRow : ListRow {
             via_label.visible = false;
         }
 
-        picture.model = new ViewModel.CompatAvatarPictureModel(stream_interactor).set_conversation(new Conversation(jid, account, Conversation.Type.GROUPCHAT));
+        picture.model = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(new Conversation(jid, account, Conversation.Type.GROUPCHAT));
     }
 }
 
