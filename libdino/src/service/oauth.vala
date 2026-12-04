@@ -2,12 +2,21 @@ using Gee;
 using Soup;
 using Xmpp;
 
+using Dino.Entities;
+
 namespace Dino {
 
 public class OAuth : Object {
     public const string SCOPE = "xmpp:client:normal";
     private const string REDIRECT_PATH = "/oauth";
     private const string CLIENT_NAME = "Dino";
+
+    // Reverse-DNS application id, matching im.dino.Dino.json and the D-Bus name.
+    // Sent as the RFC 7591 "software_id" so that a provider can identify the
+    // application even if the https URIs below are not reachable/known.
+    private const string APP_ID = "im.dino.Dino";
+    private const string APP_URI = "im.dino.Dino:/oauth";
+
     private const string CLIENT_URI = "https://dino.im/";
     private const string LOGO_URI = "https://dino.im/img/logo.svg";
 
@@ -55,8 +64,7 @@ public class OAuth : Object {
 
         string scope = discovery.scope != null && discovery.scope.length > 0 ? discovery.scope : SCOPE;
         string setting_key = client_setting_key(metadata.issuer);
-        string? stored_client = get_setting(setting_key);
-        ClientRegistration? client = stored_client != null ? parse_client(stored_client) : null;
+        ClientRegistration? client = get_stored_client_for_issuer(metadata.issuer);
 
         Soup.Server server = new Soup.Server((string) null);
         bool listening = false;
@@ -199,22 +207,8 @@ public class OAuth : Object {
         form.set("redirect_uri", client.redirect_uri);
         form.set("code_verifier", verifier);
 
-        string? authorization = null;
-        if (client.auth_method == "client_secret_basic") {
-            string credentials = "%s:%s".printf(client.client_id, client.client_secret ?? "");
-            authorization = "Basic " + Base64.encode(credentials.data);
-        } else {
-            form.set("client_id", client.client_id);
-            if (client.auth_method == "client_secret_post" && client.client_secret != null) {
-                form.set("client_secret", client.client_secret);
-            }
-        }
-
-        var message = new Soup.Message.from_encoded_form("POST", metadata.token_endpoint, Soup.Form.encode_hash(form));
-        message.request_headers.append("Accept", "application/json");
-        if (authorization != null) message.request_headers.append("Authorization", authorization);
-
-        string? token_response = yield send_message(message);
+        string? authorization = apply_client_authentication(client, form);
+        string? token_response = yield request_token(metadata.token_endpoint, form, authorization);
         if (token_response == null) return null;
         Token? token = parse_token(token_response);
         if (token == null) {
@@ -226,6 +220,69 @@ public class OAuth : Object {
         token.client_id = client.client_id;
         token.client_secret = client.client_secret;
         return token;
+    }
+
+    /**
+     * Uses the stored refresh token to obtain a new access token without user
+     * interaction (RFC 6749, section 6).
+     */
+    public async Token? refresh(Account account) {
+        last_error = null;
+
+        string? token_endpoint = account.oauth_token_endpoint;
+        if (token_endpoint == null || !is_https_url(token_endpoint)) {
+            last_error = _("OAuth token endpoint is missing");
+            return null;
+        }
+        string? refresh_token = account.oauth_refresh_token;
+        if (refresh_token == null || refresh_token.length == 0) {
+            last_error = _("No OAuth refresh token available");
+            return null;
+        }
+        ClientRegistration? client = get_stored_client(account);
+        if (client == null) {
+            last_error = _("OAuth client registration is missing");
+            return null;
+        }
+
+        var form = new GLib.HashTable<string, string>(str_hash, str_equal);
+        form.set("grant_type", "refresh_token");
+        form.set("refresh_token", refresh_token);
+        string? authorization = apply_client_authentication(client, form);
+
+        string? token_response = yield request_token(token_endpoint, form, authorization);
+        if (token_response == null) return null;
+        Token? token = parse_token(token_response);
+        if (token == null) {
+            last_error = _("OAuth provider returned an invalid token response");
+            return null;
+        }
+        // If no new refresh token is returned, the old one stays valid.
+        if (token.refresh_token == null) token.refresh_token = refresh_token;
+        token.issuer = account.oauth_issuer;
+        token.token_endpoint = token_endpoint;
+        token.client_id = client.client_id;
+        token.client_secret = client.client_secret;
+        return token;
+    }
+
+    private static string? apply_client_authentication(ClientRegistration client, GLib.HashTable<string, string> form) {
+        if (client.auth_method == "client_secret_basic") {
+            string credentials = "%s:%s".printf(client.client_id, client.client_secret ?? "");
+            return "Basic " + Base64.encode(credentials.data);
+        }
+        form.set("client_id", client.client_id);
+        if (client.auth_method == "client_secret_post" && client.client_secret != null) {
+            form.set("client_secret", client.client_secret);
+        }
+        return null;
+    }
+
+    private async string? request_token(string token_endpoint, GLib.HashTable<string, string> form, string? authorization) {
+        var message = new Soup.Message.from_encoded_form("POST", token_endpoint, Soup.Form.encode_hash(form));
+        message.request_headers.append("Accept", "application/json");
+        if (authorization != null) message.request_headers.append("Authorization", authorization);
+        return yield send_message(message);
     }
 
     private async Metadata? fetch_metadata(string url) {
@@ -260,12 +317,17 @@ public class OAuth : Object {
     }
 
     private async ClientRegistration? register_client(string endpoint, string redirect_uri) {
-        string body = "{\"redirect_uris\":[%s],".printf(json_quote(redirect_uri)) +
+        // The loopback redirect is the one used for the code flow. The
+        // private-use URI scheme based on the application id (RFC 8252,
+        // section 7.1) is registered as well, so that it can be used by
+        // non-loopback flows later on without registering a second client.
+        string body = "{\"redirect_uris\":[%s,%s],".printf(json_quote(redirect_uri), json_quote(APP_URI)) +
             "\"client_name\":%s,".printf(json_quote(CLIENT_NAME)) +
             "\"client_uri\":%s,".printf(json_quote(CLIENT_URI)) +
             "\"logo_uri\":%s,".printf(json_quote(LOGO_URI)) +
+            "\"software_id\":%s,".printf(json_quote(APP_ID)) +
             "\"application_type\":\"native\"," +
-            "\"grant_types\":[\"authorization_code\"]," +
+            "\"grant_types\":[\"authorization_code\",\"refresh_token\"]," +
             "\"response_types\":[\"code\"]," +
             "\"software_version\":%s}".printf(json_quote(get_version()));
 
@@ -304,6 +366,8 @@ public class OAuth : Object {
             Bytes bytes = yield session.send_and_read_async(message, GLib.Priority.DEFAULT, null);
             if (message.status_code < 200 || message.status_code >= 300) {
                 last_error = _("OAuth request failed with status %u").printf(message.status_code);
+                string? description = parse_error_description((string) bytes.get_data());
+                if (description != null) last_error = @"$last_error: $description";
                 return null;
             }
             return (string) bytes.get_data();
@@ -311,6 +375,12 @@ public class OAuth : Object {
             last_error = e.message;
             return null;
         }
+    }
+
+    private static string? parse_error_description(string body) {
+        Json.Object? object = parse_object(body);
+        if (object == null) return null;
+        return json_string(object, "error_description") ?? json_string(object, "error");
     }
 
     private static Token? parse_token(string body) {
@@ -417,6 +487,28 @@ public class OAuth : Object {
                 .value(db.settings.key, key, true)
                 .value(db.settings.value, value)
                 .perform();
+    }
+
+    private ClientRegistration? get_stored_client(Account account) {
+        if (account.oauth_issuer != null) {
+            ClientRegistration? client = get_stored_client_for_issuer(account.oauth_issuer);
+            if (client != null) return client;
+        }
+        // Fall back to the client credentials that were copied into the account.
+        if (account.oauth_client_id != null) {
+            return new ClientRegistration() {
+                client_id = account.oauth_client_id,
+                client_secret = account.oauth_client_secret,
+                redirect_uri = "",
+                auth_method = account.oauth_client_secret != null ? "client_secret_basic" : "none"
+            };
+        }
+        return null;
+    }
+
+    private ClientRegistration? get_stored_client_for_issuer(string issuer) {
+        string? stored_client = get_setting(client_setting_key(issuer));
+        return stored_client != null ? parse_client(stored_client) : null;
     }
 
     private static ClientRegistration? parse_client(string body) {

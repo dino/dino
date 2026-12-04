@@ -24,9 +24,13 @@ public class ConnectionManager : Object {
     private HashMap<Account, bool> connection_ongoing = new HashMap<Account, bool>(Account.hash_func, Account.equals_func);
     private HashMap<Account, bool> connection_directly_retry = new HashMap<Account, bool>(Account.hash_func, Account.equals_func);
 
+    // Refresh an OAuth access token this long before it expires.
+    private const int64 OAUTH_REFRESH_MARGIN_SECONDS = 5 * 60;
+
     private NetworkMonitor? network_monitor;
     private Login1Manager? login1;
     private ModuleManager module_manager;
+    private OAuth oauth;
     public string? log_options;
 
     public class ConnectionError {
@@ -60,6 +64,9 @@ public class ConnectionManager : Object {
         public ConnectionState connection_state { get; set; default = ConnectionState.DISCONNECTED; }
         public DateTime? established { get; set; }
         public DateTime? last_activity { get; set; }
+        // Guards against retrying a rejected OAuth access token more than once
+        // per established connection.
+        public bool oauth_refresh_retried { get; set; default = false; }
 
         public Connection() {
             reset();
@@ -97,8 +104,9 @@ public class ConnectionManager : Object {
         }
     }
 
-    public ConnectionManager(ModuleManager module_manager) {
+    public ConnectionManager(ModuleManager module_manager, Database db) {
         this.module_manager = module_manager;
+        this.oauth = new OAuth(db);
         network_monitor = GLib.NetworkMonitor.get_default();
         if (network_monitor != null) {
             network_monitor.network_changed.connect(on_network_changed);
@@ -200,6 +208,9 @@ public class ConnectionManager : Object {
             connection_directly_retry[account] = false;
 
             change_connection_state(account, ConnectionState.CONNECTING);
+
+            yield refresh_oauth_token(account);
+
             stream_result = yield Xmpp.establish_stream(account.bare_jid, module_manager.get_modules(account), log_options,
                     (peer_cert, errors) => { return on_invalid_certificate(account.domainpart, peer_cert, errors); }
             );
@@ -231,6 +242,7 @@ public class ConnectionManager : Object {
         stream.attached_modules.connect((stream) => {
             stream_attached_modules(account, stream);
             change_connection_state(account, ConnectionState.CONNECTED);
+            connections[account].oauth_refresh_retried = false;
         });
         stream.get_module(Sasl.Module.IDENTITY).received_auth_failure.connect((stream, node) => {
             set_connection_error(account, new ConnectionError(ConnectionError.Source.SASL, null));
@@ -272,11 +284,60 @@ public class ConnectionManager : Object {
 
             ConnectionError? error = connection_errors[account];
             if (error != null && error.source == ConnectionError.Source.SASL) {
+                // Authentication failed although the access token looked valid.
+                // It may have been revoked or expired early: refresh it once and
+                // try again, otherwise give up as before.
+                if (!connections[account].oauth_refresh_retried && has_oauth_refresh_token(account)) {
+                    debug("[%s] SASL failed, trying to refresh the OAuth access token", account.bare_jid.to_string());
+                    connections[account].oauth_refresh_retried = true;
+                    refresh_oauth_token_and_reconnect.begin(account);
+                }
                 return;
             }
 
             check_reconnect(account);
         }
+    }
+
+    private static bool has_oauth_refresh_token(Account account) {
+        return account.oauth_refresh_token != null && account.oauth_refresh_token.length > 0;
+    }
+
+    private static bool oauth_token_needs_refresh(Account account) {
+        return account.oauth_expires_at > 0 &&
+                account.oauth_expires_at <= new DateTime.now_utc().to_unix() + OAUTH_REFRESH_MARGIN_SECONDS;
+    }
+
+    private async bool refresh_oauth_token(Account account, bool force = false) {
+        if (!has_oauth_refresh_token(account)) return false;
+        if (!force && !oauth_token_needs_refresh(account)) return false;
+
+        OAuth.Token? token = yield oauth.refresh(account);
+        if (token == null) {
+            warning("[%s] Could not refresh the OAuth access token: %s", account.bare_jid.to_string(),
+                    oauth.last_error ?? "unknown error");
+            return false;
+        }
+
+        account.oauth_token = token.access_token;
+        if (token.refresh_token != null && token.refresh_token.length > 0) {
+            account.oauth_refresh_token = token.refresh_token;
+        }
+        account.oauth_expires_at = token.expires_in > 0
+                ? new DateTime.now_utc().add_seconds((int) token.expires_in).to_unix()
+                : 0;
+
+        debug("[%s] Refreshed the OAuth access token", account.bare_jid.to_string());
+        return true;
+    }
+
+    private async void refresh_oauth_token_and_reconnect(Account account) {
+        if (!(yield refresh_oauth_token(account, true))) return;
+
+        if (!connections.has_key(account)) return;
+        if (connections[account].stream != null) return;
+
+        connect_stream.begin(account);
     }
 
     private void check_reconnects() {
