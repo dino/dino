@@ -39,11 +39,11 @@ public class OAuth : Object {
     public string? last_error;
 
     private Database db;
-    private Session session;
+    private Soup.Session session;
 
     public OAuth(Database db) {
         this.db = db;
-        session = new Session();
+        session = new Soup.Session();
         session.timeout = 20;
     }
 
@@ -117,7 +117,7 @@ public class OAuth : Object {
 
         string verifier = "%s%s".printf(Xmpp.random_uuid().replace("-", ""), Xmpp.random_uuid().replace("-", ""));
         string state = Xmpp.random_uuid();
-        string code_challenge = base64url(Checksum.compute_for_data(ChecksumType.SHA256, verifier.data));
+        string code_challenge = pkce_code_challenge(verifier);
         string? code = null;
         string? redirect_error = null;
         bool responded = false;
@@ -371,8 +371,19 @@ public class OAuth : Object {
         }
     }
 
-    private static string base64url(string data) {
-        string encoded = Base64.encode(data.data);
+    // RFC 7636 S256: BASE64URL(SHA256(ASCII(code_verifier))). Note that this
+    // has to encode the raw digest, not its hex representation.
+    private static string pkce_code_challenge(string verifier) {
+        var checksum = new Checksum(ChecksumType.SHA256);
+        checksum.update((uchar[]) verifier.data, (size_t) verifier.length);
+        size_t digest_len = 32;
+        uint8[] digest = new uint8[digest_len];
+        checksum.get_digest(digest, ref digest_len);
+        return base64url(digest);
+    }
+
+    private static string base64url(uint8[] data) {
+        string encoded = Base64.encode(data);
         return encoded.replace("+", "-").replace("/", "_").replace("=", "");
     }
 

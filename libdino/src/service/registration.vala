@@ -136,7 +136,7 @@ public class Register : StreamInteractionModule, Object{
         return node.get_string();
     }
 
-    public async OAuthDiscovery? discover_oauth(Jid jid) {
+    public static async OAuthDiscovery? discover_oauth(Jid jid) {
         string? discovery_url = null;
         string? scope = null;
 

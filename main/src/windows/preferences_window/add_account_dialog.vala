@@ -243,12 +243,15 @@ public class AddAccountDialog : Adw.Dialog {
                 // Only JID field was visible: Check if server exists
                 Register.ServerAvailabilityReturn server_status = yield Register.check_server_availability(login_jid);
                 if (server_status.available) {
-                    oauth_discovery = yield Register.discover_oauth(login_jid);
                     sign_in_continue_spinner.visible = false;
                     sign_in_continue_button.sensitive = true;
                     password_group.visible = true;
                     password_entry.grab_focus();
                     sign_in_serverlist_button.visible = false;
+
+                    // Only show the OAuth button if the server advertises support. This
+                    // takes a full stream round-trip, so the password form must not wait.
+                    oauth_discovery = yield Register.discover_oauth(login_jid);
                     sign_in_oauth_button.visible = oauth_discovery != null;
                 } else {
                     sign_in_continue_spinner.visible = false;
