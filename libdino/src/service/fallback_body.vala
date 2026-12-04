@@ -63,6 +63,10 @@ public class Dino.FallbackBody : StreamInteractionModule, Object {
         } else if (content_item.type_ == FileItem.TYPE) {
             FileTransfer? quoted_file = ((FileItem) content_item).file_transfer;
             fallback += quoted_file.file_name;
+        } else if (content_item.type_ == FileGroupItem.TYPE) {
+            var file_transfers = ((FileGroupItem) content_item).file_group.file_transfers;
+            fallback += file_transfers[0].file_name;
+            if (file_transfers.size > 1) fallback += " " + (file_transfers.size - 1).to_string();
         }
         fallback += "\n";
 

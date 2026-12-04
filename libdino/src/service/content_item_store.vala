@@ -12,6 +12,11 @@ public class ContentItemStore : StreamInteractionModule, Object {
 
     public signal void new_item(ContentItem item, Conversation conversation);
 
+    public const int ITEM_TYPE_MESSAGE = 1;
+    public const int ITEM_TYPE_FILE = 2;
+    public const int ITEM_TYPE_CALL = 3;
+    public const int ITEM_TYPE_FILE_GROUP = 4;
+
     private StreamInteractor stream_interactor;
     private Database db;
     private HashMap<Conversation, ContentItemCollection> collection_conversations = new HashMap<Conversation, ContentItemCollection>(Conversation.hash_func, Conversation.equals_func);
@@ -67,7 +72,7 @@ public class ContentItemStore : StreamInteractionModule, Object {
 
     private ContentItem? get_item(Conversation conversation, int id, int content_type, int foreign_id, DateTime time) {
         switch (content_type) {
-            case 1:
+            case ITEM_TYPE_MESSAGE:
                 Message? message = stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_id(foreign_id, conversation);
                 if (message != null) {
                     var message_item = new MessageItem(message, conversation, id);
@@ -75,7 +80,7 @@ public class ContentItemStore : StreamInteractionModule, Object {
                     return message_item;
                 }
                 break;
-            case 2:
+            case ITEM_TYPE_FILE:
                 FileTransfer? file_transfer = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_file_by_id(foreign_id, conversation);
                 if (file_transfer != null) {
                     Message? message = stream_interactor.get_module(FileManager.IDENTITY).get_message_for_file_transfer(file_transfer, conversation);
@@ -83,14 +88,14 @@ public class ContentItemStore : StreamInteractionModule, Object {
                     return file_item;
                 }
                 break;
-            case 3:
+            case ITEM_TYPE_CALL:
                 Call? call = stream_interactor.get_module(CallStore.IDENTITY).get_call_by_id(foreign_id, conversation);
                 if (call != null) {
                     var call_item = new CallItem(call, conversation, id);
                     return call_item;
                 }
                 break;
-            case 4:
+            case ITEM_TYPE_FILE_GROUP:
                 FileTransferGroup? file_group = stream_interactor.get_module(FileTransferStorage.IDENTITY).get_file_group_by_id(foreign_id, conversation);
                 if (file_group != null) {
                     var file_group_item = new FileGroupItem(file_group, conversation, id);
@@ -141,6 +146,11 @@ public class ContentItemStore : StreamInteractionModule, Object {
     }
 
     public Message? get_message_for_content_item(Conversation conversation, ContentItem content_item) {
+        MessageItem? message_item = content_item as MessageItem;
+        if (message_item != null) {
+            return message_item.message;
+        }
+
         FileItem? file_item = content_item as FileItem;
         if (file_item != null) {
             if (file_item.file_transfer.provider != 0 || file_item.file_transfer.info == null) return null;
@@ -148,9 +158,10 @@ public class ContentItemStore : StreamInteractionModule, Object {
             int message_db_id = int.parse(file_item.file_transfer.info);
             return stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_id(message_db_id, conversation);
         }
-        MessageItem? message_item = content_item as MessageItem;
-        if (message_item != null) {
-            return message_item.message;
+
+        FileGroupItem? file_group_item = content_item as FileGroupItem;
+        if (file_group_item != null) {
+            return stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_id(file_group_item.file_group.message_id, conversation);
         }
         return null;
     }
@@ -197,16 +208,23 @@ public class ContentItemStore : StreamInteractionModule, Object {
                 .order_by(db.file_transfer.time, "DESC")
                 .single().row();
 
-        if (file_transfer_row.is_present()) {
+        RowOption file_group_row = db.file_transfer_group.select()
+                .with(db.file_transfer_group.message_id, "=", message.id)
+                .single().row();
+
+        if (file_group_row.is_present()) {
+            content_item_row.with(db.content_item.foreign_id, "=", file_group_row[db.file_transfer_group.id])
+                    .with(db.content_item.content_type, "=", ITEM_TYPE_FILE_GROUP);
+        } else if (file_transfer_row.is_present()) {
             content_item_row.with(db.content_item.foreign_id, "=", file_transfer_row[db.file_transfer.id])
-                    .with(db.content_item.content_type, "=", 2);
+                    .with(db.content_item.content_type, "=", ITEM_TYPE_FILE);
         } else {
             // Check if this message has been corrected. In that case, the foreign id is the latest correction.
             int correction_message_db_id = stream_interactor.get_module(MessageCorrection.IDENTITY).get_latest_correction_message_id(conversation, message);
             int message_db_id = correction_message_db_id != -1 ? correction_message_db_id : message.id;
 
             content_item_row.with(db.content_item.foreign_id, "=", message_db_id)
-                    .with(db.content_item.content_type, "=", 1);
+                    .with(db.content_item.content_type, "=", ITEM_TYPE_MESSAGE);
         }
         RowOption content_item_row_option = content_item_row.single().row();
         if (content_item_row_option.is_present()) {

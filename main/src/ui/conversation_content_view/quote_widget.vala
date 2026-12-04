@@ -36,6 +36,8 @@ namespace Dino.Ui.Quote {
             } else if (content_item.type_ == FileItem.TYPE) {
                 var file_transfer = ((FileItem) content_item).file_transfer;
                 this.message = _("File") + ": " + file_transfer.file_name;
+            } else if (content_item.type_ == FileGroupItem.TYPE) {
+                this.message = "Files";
             }
             this.message_time = content_item.time;
             update_display_time();

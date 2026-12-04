@@ -37,7 +37,16 @@ namespace Dino.Ui {
         }
 
         public override Gee.List<Plugins.MessageAction>? get_item_actions(Plugins.WidgetType type) {
+            if ((file_group_item.file_group.file_transfers[0].provider != FileManager.SFS_PROVIDER_ID)) return null;
+
             Gee.List<Plugins.MessageAction> actions = new ArrayList<Plugins.MessageAction>();
+
+            actions.add(get_reply_action(content_item, file_group_item.conversation, stream_interactor));
+            actions.add(get_reaction_action(content_item, file_group_item.conversation, stream_interactor));
+
+            var delete_action = get_delete_action(content_item, file_group_item.conversation, stream_interactor);
+            if (delete_action != null) actions.add(delete_action);
+
             return actions;
         }
     }

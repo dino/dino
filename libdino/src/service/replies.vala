@@ -53,6 +53,7 @@ public class Dino.Replies : StreamInteractionModule, Object {
                 .order_by(db.message.time, "DESC");
 
         foreach (Row reply_row in reply_qry) {
+            // TODO doesn't work for files / file groups
             ContentItem? message_item = stream_interactor.get_module(ContentItemStore.IDENTITY).get_item_by_foreign(conversation, 1, message.id);
             Message? reply_message = stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_id(reply_row[db.message.id], conversation);
             if (message_item != null && reply_message != null) {

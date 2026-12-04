@@ -68,6 +68,13 @@ namespace Dino {
                 if (file_item.file_transfer.path != null) {
                     FileUtils.remove(file_item.file_transfer.path);
                 }
+            } else if (content_item.type_ == FileGroupItem.TYPE) {
+                FileGroupItem file_group_item = (FileGroupItem) content_item;
+                foreach (FileTransfer file_transfer in file_group_item.file_group.file_transfers) {
+                    if (file_transfer.path != null) {
+                        file_transfer.get_file().delete_async.begin();
+                    }
+                }
             }
 
             // Mark the (underlying) message as removed and clear the body
