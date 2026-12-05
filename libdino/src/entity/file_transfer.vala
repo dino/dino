@@ -200,15 +200,8 @@ public class FileTransfer : Object {
                     .perform();
         }
         foreach (Xep.JingleContentThumbnails.Thumbnail thumbnail in thumbnails) {
-            db.file_thumbnails.insert()
-                    .value(db.file_thumbnails.id, id)
-                    .value(db.file_thumbnails.uri, thumbnail.uri)
-                    .value(db.file_thumbnails.mime_type, thumbnail.media_type)
-                    .value(db.file_thumbnails.width, thumbnail.width)
-                    .value(db.file_thumbnails.height, thumbnail.height)
-                    .perform();
+            persist_thumbnail(thumbnail);
         }
-
         foreach (Xep.StatelessFileSharing.Source source in sfs_sources) {
             persist_source(source);
         }
@@ -235,6 +228,23 @@ public class FileTransfer : Object {
                     .value(db.sfs_sources.data, http_source.url)
                     .perform();
         }
+    }
+
+    public void add_thumbnail(Xep.JingleContentThumbnails.Thumbnail thumbnail) {
+        thumbnails.add(thumbnail);
+        if (id != -1) {
+            persist_thumbnail(thumbnail);
+        }
+    }
+
+    private void persist_thumbnail(Xep.JingleContentThumbnails.Thumbnail thumbnail) {
+        db.file_thumbnails.insert()
+                .value(db.file_thumbnails.id, id)
+                .value(db.file_thumbnails.uri, thumbnail.uri)
+                .value(db.file_thumbnails.mime_type, thumbnail.media_type)
+                .value(db.file_thumbnails.width, thumbnail.width)
+                .value(db.file_thumbnails.height, thumbnail.height)
+                .perform();
     }
 
     public File? get_file() {

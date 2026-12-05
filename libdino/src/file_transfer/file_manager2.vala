@@ -206,6 +206,27 @@ namespace Dino {
             }
         }
 
+        public async void fill_missing_image_metadata(FileTransfer file_transfer) {
+            if (file_transfer.width > 0 && file_transfer.height > 0 && !file_transfer.thumbnails.is_empty) return;
+            if (!Dino.Util.is_glycin_supported_content_type(file_transfer.content_type)) return;
+
+            File? file = file_transfer.get_file();
+            if (file == null || !file.query_exists()) return;
+
+            var metadata = new Xep.FileMetadataElement.FileMetadata();
+            yield new ImageFileMetadataProvider().fill_metadata(file, metadata);
+
+            if ((file_transfer.width <= 0 || file_transfer.height <= 0) && metadata.width > 0 && metadata.height > 0) {
+                file_transfer.width = metadata.width;
+                file_transfer.height = metadata.height;
+            }
+            if (file_transfer.thumbnails.is_empty) {
+                foreach (Xep.JingleContentThumbnails.Thumbnail thumbnail in metadata.thumbnails) {
+                    file_transfer.add_thumbnail(thumbnail);
+                }
+            }
+        }
+
         public bool is_sender_trustworthy(FileTransfer file_transfer, Conversation conversation) {
             if (file_transfer.direction == FileTransfer.DIRECTION_SENT) return true;
 

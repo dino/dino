@@ -121,6 +121,9 @@ namespace Dino {
                 }
 
                 cache_file(file_transfer);
+                if (file_transfer.state == FileTransfer.State.COMPLETE) {
+                    stream_interactor.get_module(FileManager2.IDENTITY).fill_missing_image_metadata.begin(file_transfer);
+                }
                 return file_transfer;
             } catch (InvalidJidError e) {
                 warning("Got file transfer with invalid Jid: %s", e.message);

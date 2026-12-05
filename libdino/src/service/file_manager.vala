@@ -330,6 +330,8 @@ public class FileManager : StreamInteractionModule, Object {
             }
 
             file_transfer.state = FileTransfer.State.COMPLETE;
+
+            yield fm2.fill_missing_image_metadata(file_transfer);
         } catch (IOError.CANCELLED e) {
             print("cancelled\n");
         } catch (Error e) {
