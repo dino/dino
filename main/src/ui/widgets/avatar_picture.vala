@@ -351,7 +351,8 @@ public class Dino.Ui.ViewModel.AvatarPictureTileModel : Object {
             if (_image_file != null && value != null && _image_file.equal(value)) return;
             _image_file = value;
             if (value != null) {
-                if (!(paintable is LazyPaintable)) paintable = new LazyPaintable();
+                if (!(paintable is LazyPaintable)) paintable = new LazyPaintable()
+                    .set_initial_color(Gdk.RGBA() { red = 0.0f, green=0.0f, blue=0.0f, alpha=0.0f});
                 ((LazyPaintable)paintable).set_loader_for_texture_file(value);
             } else {
                 paintable = null;

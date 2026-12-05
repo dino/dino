@@ -24,6 +24,7 @@ namespace Dino.Ui {
         public int64 file_size { get; set; }
         public int64 transferred_size { get; set; }
         public State state { get; set; }
+        public double progress { get; set; }
 
         private const int LINE_WIDTH = 4;
 
@@ -41,6 +42,7 @@ namespace Dino.Ui {
 
             this.notify["transferred-size"].connect(update_progress);
             this.notify["state"].connect(on_state_changed);
+            this.notify["progress"].connect(queue_draw);
             on_state_changed();
 
             setup_animation();
@@ -49,7 +51,7 @@ namespace Dino.Ui {
         }
 
         private void setup_animation() {
-            progress_animation = new Adw.TimedAnimation(this, 0.0, 0.0, 250, new Adw.CallbackAnimationTarget(queue_draw)) { easing = Adw.Easing.LINEAR };
+            progress_animation = new Adw.TimedAnimation(this, 0.0, 0.0, 250, new Adw.PropertyAnimationTarget(this, "progress")) { easing = Adw.Easing.LINEAR };
             progress_animation.done.connect(update_progress);
         }
 
@@ -89,7 +91,7 @@ namespace Dino.Ui {
         public override void snapshot(Gtk.Snapshot snapshot) {
             base.snapshot(snapshot);
 
-            if ((state == State.DOWNLOADING || state == State.UPLOADING) && progress_animation.value > 0.01) {
+            if ((state == State.DOWNLOADING || state == State.UPLOADING) && progress > 0.01) {
 
                 float radius = float.max(int.min(get_width(), get_height()) / 2, 1);
                 float line_width = (float) LINE_WIDTH;
@@ -102,7 +104,7 @@ namespace Dino.Ui {
                 var circle_path = builder.to_path();
                 var stroke = new Gsk.Stroke(line_width);
                 stroke.set_line_cap(Gsk.LineCap.ROUND);
-                var arc_path = create_progress_arc(circle_path, (float) progress_animation.value);
+                var arc_path = create_progress_arc(circle_path, (float) progress);
                 snapshot.append_stroke(arc_path, stroke, fg_color);
             }
         }

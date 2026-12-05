@@ -1,17 +1,34 @@
 using Gdk;
 
 class Dino.Ui.LazyPaintable : Paintable, Object {
-    private Paintable? current = new ColorPaintable(RGBA() { red=0.5f, green=0.5f, blue=0.5f, alpha=0.4f });
-    private bool current_invalidate_contents_connected = false;
-    private bool loading = false;
+    private const int64 TRANSITION_DURATION = 500000;
+    private const int64 NO_INITIAL_TRANSITION_CUTOFF = 20000;
+
+    private Paintable? previous = null;
+    private Paintable? current = new ColorPaintable(RGBA() { red=0.5f, green=0.5f, blue=0.5f, alpha=0.3f });
     private PaintableLoader? loader;
+
     private double intrinsic_aspect_ratio;
     private int intrinsic_height;
     private int intrinsic_width;
+
+    private bool current_invalidate_contents_connected = false;
+    private bool loading = false;
+    private int64 rendered_first = 0;
     private uint animation_timeout = 0;
+    private uint shimmer_start_timeout = 0;
+    private int64 transition_start = 0;
+    private int64 loading_shimmer_start = 0;
+    private bool shimmer_on_previous = false;
 
     public LazyPaintable set_initial(Paintable initial) {
         this.current = initial;
+        invalidate_contents();
+        return this;
+    }
+
+    public LazyPaintable set_initial_color(RGBA color) {
+        this.current = new ColorPaintable(color);
         invalidate_contents();
         return this;
     }
@@ -68,32 +85,73 @@ class Dino.Ui.LazyPaintable : Paintable, Object {
         self.invalidate_contents();
     }
 
+    private static void on_shimmer_start_timeout(LazyPaintable self) {
+        self.shimmer_start_timeout = 0;
+        if (self.loading) self.invalidate_contents();
+    }
+
+    private float get_transition_progress() {
+        float t = float.min((get_monotonic_time() - transition_start) / (float) TRANSITION_DURATION, 1f);
+        return (float) Adw.Easing.EASE_IN_OUT_CUBIC.ease(t);
+    }
+
+    private bool should_shimmer_now() {
+        return loading && get_monotonic_time() >= loading_shimmer_start;
+    }
+
+    private void push_shimmer(Gtk.Snapshot snapshot, double width, double height) {
+        snapshot.push_mask(Gsk.MaskMode.ALPHA);
+        float progress = (get_monotonic_time() % 2000000) / 1000000f - 0.5f;
+        float size = float.max((float) width, (float) height);
+        float start = (progress - 0.2f) * size;
+        float end = (progress + 0.2f) * size;
+        snapshot.append_linear_gradient(
+                Graphene.Rect().init(0, 0, (float) width, (float) height),
+                Graphene.Point().init(start, start),
+                Graphene.Point().init(end, end),
+                {
+                    Gsk.ColorStop() { offset=0f, color=RGBA() { red=1f, green=1f, blue=1f, alpha=1f } },
+                    Gsk.ColorStop() { offset=0.6f, color=RGBA() { red=1f, green=1f, blue=1f, alpha=0.8f } },
+                    Gsk.ColorStop() { offset=1f, color=RGBA() { red=1f, green=1f, blue=1f, alpha=1f } }
+                }
+        );
+        if (animation_timeout == 0) {
+            animation_timeout = WeakTimeout.add_once(10, this, on_timeout);
+        }
+        snapshot.pop();
+    }
+
     public void snapshot(Gdk.Snapshot snapshot, double width, double height) {
         start_load();
+        if (rendered_first == 0) rendered_first = get_monotonic_time();
         if (current != null) {
-            if (loading && snapshot is Gtk.Snapshot) {
-                ((Gtk.Snapshot)snapshot).push_mask(Gsk.MaskMode.ALPHA);
-                float progress = (get_monotonic_time() % 2000000) / 1000000f;
-                float size = float.max((float) width, (float) height);
-                float start = (progress - 0.2f) * size;
-                float end = (progress + 0.2f) * size;
-                ((Gtk.Snapshot)snapshot).append_linear_gradient(
-                        Graphene.Rect().init(0, 0, (float) width, (float) height),
-                        Graphene.Point().init(start, start),
-                        Graphene.Point().init(end, end),
-                        {
-                            Gsk.ColorStop() { offset=0f, color=RGBA() { red=1f, green=1f, blue=1f, alpha=1f } },
-                            Gsk.ColorStop() { offset=0.6f, color=RGBA() { red=1f, green=1f, blue=1f, alpha=0.8f } },
-                            Gsk.ColorStop() { offset=1f, color=RGBA() { red=1f, green=1f, blue=1f, alpha=1f } }
-                        }
-                );
-                if (animation_timeout == 0) {
-                    animation_timeout = WeakTimeout.add_once(10, this, on_timeout);
+            bool shimmer_whole = should_shimmer_now();
+            if (shimmer_whole && snapshot is Gtk.Snapshot) {
+                push_shimmer((Gtk.Snapshot)snapshot, width, height);
+            } else if (loading && shimmer_start_timeout == 0) {
+                uint delay = (uint) ((loading_shimmer_start - get_monotonic_time()) / 1000 + 1);
+                shimmer_start_timeout = WeakTimeout.add_once(delay, this, on_shimmer_start_timeout);
+            }
+            if (previous != null) {
+                float transition_progress = get_transition_progress();
+                if (transition_progress < 1f && snapshot is Gtk.Snapshot) {
+                    ((Gtk.Snapshot)snapshot).push_cross_fade(transition_progress);
+                    if (!shimmer_whole && shimmer_on_previous) push_shimmer((Gtk.Snapshot)snapshot, width, height);
+                    previous.snapshot(snapshot, width, height);
+                    if (!shimmer_whole && shimmer_on_previous) ((Gtk.Snapshot)snapshot).pop();
+                    ((Gtk.Snapshot)snapshot).pop();
+                    if (animation_timeout == 0) {
+                        animation_timeout = WeakTimeout.add_once(10, this, on_timeout);
+                    }
+                } else {
+                    previous = null;
                 }
-                ((Gtk.Snapshot)snapshot).pop();
             }
             current.snapshot(snapshot, width, height);
-            if (loading && snapshot is Gtk.Snapshot) {
+            if (previous != null && snapshot is Gtk.Snapshot) {
+                ((Gtk.Snapshot)snapshot).pop();
+            }
+            if (shimmer_whole && snapshot is Gtk.Snapshot) {
                 ((Gtk.Snapshot)snapshot).pop();
             }
             if ((current.get_flags() & Gdk.PaintableFlags.STATIC_CONTENTS) == 0) {
@@ -110,6 +168,8 @@ class Dino.Ui.LazyPaintable : Paintable, Object {
             PaintableLoader? loader = null;
             if (!loading) {
                 loading = true;
+                int64 now = get_monotonic_time();
+                loading_shimmer_start = now - now % 2000000 + 2000000;
                 loader = this.loader;
             }
             if (loader != null) {
@@ -119,7 +179,18 @@ class Dino.Ui.LazyPaintable : Paintable, Object {
                         current_invalidate_contents_connected = false;
                     }
                     try {
-                        current = loader.load.end(res);
+                        Paintable loaded = loader.load.end(res);
+                        int64 now = get_monotonic_time();
+                        if (rendered_first != 0 && (now - rendered_first) > NO_INITIAL_TRANSITION_CUTOFF) {
+                            if (previous != null && get_transition_progress() < 1f) {
+                                previous = new CrossFadePaintable(previous, current, get_transition_progress());
+                            } else {
+                                previous = current;
+                            }
+                            transition_start = now;
+                            shimmer_on_previous = should_shimmer_now();
+                        }
+                        current = loaded;
                     } catch (Error e) {
                         warning("Failed loading from loader: %s", e.message);
                     }
@@ -132,7 +203,35 @@ class Dino.Ui.LazyPaintable : Paintable, Object {
         }
     }
 
-    public class ColorPaintable : Paintable, Object {
+    private class CrossFadePaintable : Paintable, Object {
+        private Paintable start;
+        private Paintable end;
+        private float progress;
+
+        public CrossFadePaintable(Paintable start, Paintable end, float progress) {
+            this.start = start;
+            this.end = end;
+            this.progress = progress;
+        }
+
+        public override Gdk.PaintableFlags get_flags() {
+            return Gdk.PaintableFlags.STATIC_CONTENTS;
+        }
+
+        public void snapshot(Gdk.Snapshot snapshot, double width, double height) {
+            if (snapshot is Gtk.Snapshot) {
+                ((Gtk.Snapshot)snapshot).push_cross_fade(progress);
+                start.snapshot(snapshot, width, height);
+                ((Gtk.Snapshot)snapshot).pop();
+                end.snapshot(snapshot, width, height);
+                ((Gtk.Snapshot)snapshot).pop();
+            } else {
+                end.snapshot(snapshot, width, height);
+            }
+        }
+    }
+
+    private class ColorPaintable : Paintable, Object {
         private RGBA color;
 
         public ColorPaintable(RGBA color) {
@@ -153,7 +252,7 @@ class Dino.Ui.LazyPaintable : Paintable, Object {
         public abstract async Paintable load() throws Error;
     }
 
-    public class FileTextureLoader : PaintableLoader, Object {
+    private class FileTextureLoader : PaintableLoader, Object {
         private File file;
 
         public FileTextureLoader(File file) {

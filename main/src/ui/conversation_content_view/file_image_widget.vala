@@ -15,31 +15,35 @@ public class FileImageWidget : Widget {
     }
     private State state = State.EMPTY;
 
-    private Stack stack = new Stack() { transition_duration=600, transition_type=StackTransitionType.CROSSFADE, hhomogeneous = false, vhomogeneous = false, interpolate_size = true };
-    private Overlay overlay = new Overlay();
+    private unowned Box box;
+    private unowned Overlay overlay;
 
     private bool show_image_overlay_toolbar = false;
-    private Gtk.Box image_overlay_toolbar = new Gtk.Box(Orientation.VERTICAL, 0) { halign=Align.END, valign=Align.START, margin_top=10, margin_start=10, margin_end=10, margin_bottom=10, vexpand=false, visible=false };
-    private Label file_size_label = new Label(null) { halign=Align.START, valign=Align.END, margin_bottom=4, margin_start=4, visible=false };
+    private unowned Box image_overlay_toolbar;
+    private unowned Label file_size_label;
+    private unowned FileTransmissionProgress transmission_progress;
 
     private int size = -1;
 
     private FileTransfer file_transfer;
-
-    private FileTransmissionProgress transmission_progress = new FileTransmissionProgress() { halign=Align.CENTER, valign=Align.CENTER, visible=false };
 
     construct {
         layout_manager = new BinLayout();
         check_widget_leak(this);
     }
 
-    public FileImageWidget(int MAX_WIDTH=600, int MAX_HEIGHT=300) {
+    public FileImageWidget() {
         this.halign = Align.START;
 
+        Box box = new Box(Gtk.Orientation.HORIZONTAL, 0);
+        Overlay overlay = new Overlay();
+        Box image_overlay_toolbar = new Gtk.Box(Orientation.VERTICAL, 0) { halign=Align.END, valign=Align.START, margin_top=10, margin_start=10, margin_end=10, margin_bottom=10, vexpand=false, visible=false };
+        Label file_size_label = new Label(null) { halign=Align.START, valign=Align.END, margin_bottom=4, margin_start=4, visible=false };
         file_size_label.add_css_class("file-details");
+        FileTransmissionProgress transmission_progress = new FileTransmissionProgress() { halign=Align.CENTER, valign=Align.CENTER, visible=false };
 
-        overlay.set_child(stack);
-        overlay.set_measure_overlay(stack, true);
+        overlay.set_child(box);
+        overlay.set_measure_overlay(box, true);
         overlay.add_overlay(file_size_label);
         overlay.add_overlay(transmission_progress);
         overlay.add_overlay(image_overlay_toolbar);
@@ -47,10 +51,16 @@ public class FileImageWidget : Widget {
 
         overlay.insert_after(this, null);
 
+        this.overlay = overlay;
+        this.box = box;
+        this.image_overlay_toolbar = image_overlay_toolbar;
+        this.file_size_label = file_size_label;
+        this.transmission_progress = transmission_progress;
+
         GestureClick gesture_click_controller = new GestureClick();
         gesture_click_controller.button = 1; // listen for left clicks
         gesture_click_controller.released.connect(on_image_clicked);
-        stack.add_controller(gesture_click_controller);
+        box.add_controller(gesture_click_controller);
     }
 
     public FileImageWidget.from_file_transfer(FileTransfer file_transfer, int size = -1) {
@@ -181,32 +191,38 @@ public class FileImageWidget : Widget {
 
     public void load(FileTransfer file_transfer) {
         File? file = file_transfer.get_file();
-        FixedRatioPicture image = create_picture();
 
-        LazyPaintable paintable = new LazyPaintable();
-        foreach (Xep.JingleContentThumbnails.Thumbnail thumbnail in file_transfer.thumbnails) {
-            try {
-                Bytes? data = Soup.uri_decode_data_uri(thumbnail.uri, null);
-                if (data == null) continue;
-                Gdk.Texture? thumbnail_texture = Texture.from_bytes(data);
-                if (thumbnail_texture != null) {
-                    paintable.set_initial(thumbnail_texture);
-                    break;
+        LazyPaintable? paintable = null;
+        FixedRatioPicture? image = box.get_first_child() as FixedRatioPicture;
+        if (image == null) {
+            image = create_picture();
+            box.append(image);
+        }
+        if (image.paintable is LazyPaintable) {
+            paintable = (LazyPaintable) image.paintable;
+        } else {
+            paintable = new LazyPaintable();
+            foreach (Xep.JingleContentThumbnails.Thumbnail thumbnail in file_transfer.thumbnails) {
+                try {
+                    Bytes? data = Soup.uri_decode_data_uri(thumbnail.uri, null);
+                    if (data == null) continue;
+                    Gdk.Texture? thumbnail_texture = Texture.from_bytes(data);
+                    if (thumbnail_texture != null) {
+                        paintable.set_initial(thumbnail_texture);
+                        break;
+                    }
+                } catch (Error e) {
+                    debug("Skipped invalid thumbnail of %s: %s", file_transfer.file_name, e.message);
                 }
-            } catch (Error e) {
-                debug("Skipped invalid thumbnail of %s: %s", file_transfer.file_name, e.message);
             }
+            if (file_transfer.width > 0 && file_transfer.height > 0) {
+                paintable.set_intrinsic_size(file_transfer.width, file_transfer.height);
+            }
+            image.paintable = paintable;
         }
-        if (file_transfer.width > 0 && file_transfer.height > 0) {
-            paintable.set_intrinsic_size(file_transfer.width, file_transfer.height);
-        }
-        if (file != null) {
+        if (file != null && state != IMAGE) {
             paintable.set_loader_for_texture_file(file);
         }
-        image.paintable = paintable;
-
-        stack.add_child(image);
-        stack.set_visible_child(image);
     }
 
     public void on_image_clicked(GestureClick gesture_click_controller, int n_press, double x, double y) {
@@ -249,7 +265,10 @@ public class FileImageWidget : Widget {
     }
 
     public override void dispose() {
-        if (overlay != null && overlay.parent != null) overlay.unparent();
+        if (overlay != null) {
+            overlay.unparent();
+            overlay = null;
+        }
         base.dispose();
     }
 }
