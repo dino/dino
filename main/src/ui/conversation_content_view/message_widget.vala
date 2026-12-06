@@ -151,12 +151,7 @@ public class MessageMetaItem : ContentMetaItem {
 
         // Work around pango bug
         markup_text = Util.unbreak_space_around_non_spacing_mark((owned) markup_text);
-
-        if (conversation.type_ == Conversation.Type.GROUPCHAT) {
-            markup_text = Util.parse_add_markup_theme(markup_text, conversation.nickname, true, false, false, Util.is_dark_theme(this.label), ref theme_dependent);
-        } else {
-            markup_text = Util.parse_add_markup_theme(markup_text, null, true, false, false, Util.is_dark_theme(this.label), ref theme_dependent);
-        }
+        markup_text = Util.parse_add_markup_theme((owned) markup_text, null, true, false, false, Util.is_dark_theme(this.label), ref theme_dependent);
 
         int only_emoji_count = Util.get_only_emoji_count(markup_text);
         if (only_emoji_count != -1) {
@@ -209,20 +204,21 @@ public class MessageMetaItem : ContentMetaItem {
         label.label = markup_text;
     }
 
-    private Gee.List<Xep.MessageMarkup.Markup> get_markup_for_highlight_word(string text, string highlight_word) {
+    private Gee.List<Xep.MessageMarkup.Markup> get_markup_for_highlight_word(string text, string? highlight_word) {
         var markups = new ArrayList<Xep.MessageMarkup.Markup>();
+        if (highlight_word == null) return markups;
 
         try {
             Regex highlight_regex = new Regex("\\b" + Regex.escape_string(highlight_word.down()) + "\\b", RegexCompileFlags.CASELESS);
             MatchInfo match_info;
             highlight_regex.match(text, 0, out match_info);
-            if (match_info.matches()) {
+            for (; match_info.matches(); match_info.next()) {
                 int start, end;
                 match_info.fetch_pos(0, out start, out end);
 
                 var markup_types = new ArrayList<Xep.MessageMarkup.SpanType>();
                 markup_types.add(Xep.MessageMarkup.SpanType.STRONG_EMPHASIS);
-                markups.add(new Xep.MessageMarkup.Span() { types=markup_types, start_char=start, end_char=end});
+                markups.add(new Xep.MessageMarkup.Span() { types=markup_types, start_char=text.char_count(start), end_char=text.char_count(end)});
             }
         } catch (RegexError e) {
             assert_not_reached();

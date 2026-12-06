@@ -178,13 +178,12 @@ public static string unbreak_space_around_non_spacing_mark(owned string s) {
     return (owned) s;
 }
 
-public static string parse_add_markup(string s_, string? highlight_word, bool parse_links, bool parse_text_markup) {
+public static string parse_add_markup(owned string s, string? highlight_word, bool parse_links, bool parse_text_markup) {
     bool ignore_out_var = false;
-    return parse_add_markup_theme(s_, highlight_word, parse_links, parse_text_markup, parse_text_markup, false, ref ignore_out_var);
+    return parse_add_markup_theme((owned) s, highlight_word, parse_links, parse_text_markup, false, false, ref ignore_out_var);
 }
 
-public static string parse_add_markup_theme(string s_, string? highlight_word, bool parse_links, bool parse_text_markup, bool parse_quotes, bool dark_theme, ref bool theme_dependent, bool already_escaped_ = false) {
-    string s = s_;
+public static string parse_add_markup_theme(owned string s, string? highlight_word, bool parse_links, bool parse_text_markup, bool parse_quotes, bool dark_theme, ref bool theme_dependent, bool already_escaped_ = false) {
     bool already_escaped = already_escaped_;
 
     if (parse_quotes) {
@@ -200,7 +199,7 @@ public static string parse_add_markup_theme(string s_, string? highlight_word, b
             theme_dependent = true;
             quote_match_info.fetch_pos(0, out start, out end);
             return parse_add_markup_theme(s[0:start], highlight_word, parse_links, parse_text_markup, parse_quotes, dark_theme, ref theme_dependent, already_escaped) +
-                    @"<span color='$dim_color'>$gt" + parse_add_markup_theme(s[start + gt.length:end], highlight_word, parse_links, parse_text_markup, false, dark_theme, ref theme_dependent, already_escaped) + "</span>" +
+                    @"<span color='$dim_color'>&gt;" + parse_add_markup_theme(s[start + gt.length:end], highlight_word, parse_links, parse_text_markup, false, dark_theme, ref theme_dependent, already_escaped) + "</span>" +
                     parse_add_markup_theme(s[end:s.length], highlight_word, parse_links, parse_text_markup, parse_quotes, dark_theme, ref theme_dependent, already_escaped);
         }
     }
@@ -255,12 +254,7 @@ public static string parse_add_markup_theme(string s_, string? highlight_word, b
         }
     }
 
-    if (!already_escaped) {
-        s = Markup.escape_text(s);
-        already_escaped = true;
-    }
-
-    if (highlight_word != null) {
+    if (!already_escaped && highlight_word != null) {
         try {
             Regex highlight_regex = new Regex("\\b" + Regex.escape_string(highlight_word.down()) + "\\b", RegexCompileFlags.CASELESS);
             MatchInfo match_info;
@@ -269,12 +263,17 @@ public static string parse_add_markup_theme(string s_, string? highlight_word, b
                 int start, end;
                 match_info.fetch_pos(0, out start, out end);
                 return parse_add_markup_theme(s[0:start], highlight_word, parse_links, parse_text_markup, false, dark_theme, ref theme_dependent, already_escaped) +
-                    "<b>" + s[start:end] + "</b>" +
+                    "<b>" + Markup.escape_text(s[start:end]) + "</b>" +
                     parse_add_markup_theme(s[end:s.length], highlight_word, parse_links, parse_text_markup, false, dark_theme, ref theme_dependent, already_escaped);
             }
         } catch (RegexError e) {
             assert_not_reached();
         }
+    }
+
+    if (!already_escaped) {
+        s = Markup.escape_text(s);
+        already_escaped = true;
     }
 
     if (parse_text_markup) {
