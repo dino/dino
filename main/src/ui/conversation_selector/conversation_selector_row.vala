@@ -417,4 +417,13 @@ public class ConversationSelectorRow : ListBoxRow {
     }
 }
 
+    public static bool all_files_images(Gee.ArrayList<FileTransfer> file_transfers) {
+        foreach (FileTransfer file_transfer in file_transfers) {
+            if (!is_file_image(file_transfer)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
 }
