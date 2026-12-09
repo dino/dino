@@ -1,4 +1,3 @@
-using Dino;
 using Dino.Entities;
 using Xmpp;
 using Xmpp.Xep;
@@ -7,41 +6,55 @@ using Gtk;
 
 namespace Dino.Ui.ConversationDetails {
 
-    public void populate_dialog(Model.ConversationDetails model, Conversation conversation, StreamInteractor stream_interactor) {
-        model.conversation = conversation;
-        model.display_name = stream_interactor.get_module(ContactModels.IDENTITY).get_display_name_model(conversation);
-        model.blocked = stream_interactor.get_module(BlockingManager.IDENTITY).is_blocked(model.conversation.account, model.conversation.counterpart);
-        model.domain_blocked = stream_interactor.get_module(BlockingManager.IDENTITY).is_blocked(model.conversation.account, model.conversation.counterpart.domain_jid);
-
-        if (conversation.type_ == Conversation.Type.GROUPCHAT) {
-            stream_interactor.get_module(MucManager.IDENTITY).get_config_form.begin(conversation.account, conversation.counterpart, (_, res) => {
-                model.data_form = stream_interactor.get_module(MucManager.IDENTITY).get_config_form.end(res);
-                if (model.data_form == null) return;
-                model.data_form_bak = model.data_form.stanza_node.to_string();
-            });
-        }
-        if (conversation.type_ == Conversation.Type.CHAT) {
-            stream_interactor.get_module(EntityInfo.IDENTITY).get_utc_offset_minutes_for_bare_jid.begin(conversation.account, conversation.counterpart, (_, res) => {
-                model.utc_offset_minutes = stream_interactor.get_module(EntityInfo.IDENTITY).get_utc_offset_minutes_for_bare_jid.end(res);
-            });
-        }
-    }
-
     public void bind_dialog(Model.ConversationDetails model, ViewModel.ConversationDetails view_model, StreamInteractor stream_interactor) {
         // Set some data once
         view_model.avatar = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_conversation(model.conversation);
         view_model.show_blocked = model.conversation.type_ == Conversation.Type.CHAT && stream_interactor.get_module(BlockingManager.IDENTITY).is_supported(model.conversation.account);
-        view_model.members_sorted.set_model(model.members);
-        view_model.members.set_map_func((item) => {
-            var conference_member = (Ui.Model.ConferenceMember) item;
-            Jid? nick_jid = stream_interactor.get_module(MucManager.IDENTITY).get_occupant_jid(model.conversation.account, model.conversation.counterpart, conference_member.jid);
-            return new Ui.ViewModel.ConferenceMemberListRow() {
-                avatar = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(model.conversation, nick_jid ?? conference_member.jid),
-                name = nick_jid != null ? nick_jid.resourcepart : conference_member.jid.localpart,
-                jid = conference_member.jid.to_string(),
-                affiliation = conference_member.affiliation
+
+        view_model.show_members_tab = model.conversation.type_ == Conversation.Type.GROUPCHAT;
+        view_model.members.set_model(new MapListModel(model.members, (item) => {
+            var conference_member = (ConferenceMember) item;
+
+            bool show_jid = conference_member.real_jid != null;
+            string? name = null;
+            if (conference_member.real_jid != null) {
+                name = get_real_display_name(stream_interactor, model.conversation.account, conference_member.real_jid);
+                if (name == null && conference_member.nick_jid != null) {
+                    name = get_participant_display_name(stream_interactor, model.conversation, conference_member.nick_jid);
+                }
+                if (name == null) {
+                    name = conference_member.real_jid.to_string();
+                    show_jid = false;
+                }
+            } else {
+                name = get_participant_display_name(stream_interactor, model.conversation, conference_member.nick_jid);
+            }
+
+            var list_view_model = new Ui.ViewModel.ConferenceMemberListRow() {
+                avatar = stream_interactor.get_module(AvatarPictureModelService.IDENTITY).get_model_for_participant(model.conversation, conference_member.nick_jid ?? conference_member.real_jid),
+                name = name,
+                jid = conference_member.real_jid != null ? conference_member.real_jid.to_string() : "",
+                show_jid = show_jid
             };
-        });
+
+            conference_member.notify["affiliation"].connect(() => { // TODO cyclic reference?
+                update_permissions(list_view_model, model.own_affiliation, conference_member.affiliation, model.disco_features);
+            });
+            update_permissions(list_view_model, model.own_affiliation, conference_member.affiliation, model.disco_features);
+
+            list_view_model.member_affiliation_changed.connect((new_affiliation) => {
+                view_model.member_affiliation_changed(conference_member.real_jid, new_affiliation);
+            });
+            list_view_model.private_message_started.connect(() => {
+                view_model.private_message_started(conference_member.nick_jid);
+            });
+            list_view_model.ban.connect(() => {
+                view_model.ban(conference_member.real_jid);
+            });
+
+            return list_view_model;
+        }));
+
         view_model.account_jid = stream_interactor.get_accounts().size > 1 ? model.conversation.account.bare_jid.to_string() : null;
 
         if (model.domain_blocked) {
@@ -141,6 +154,40 @@ namespace Dino.Ui.ConversationDetails {
         view_model.notification_flipped.connect((view_model) => {
             model.conversation.notify_setting = view_model.notification == ON ? Conversation.NotifySetting.OFF : Conversation.NotifySetting.ON;
         });
+        view_model.private_message_started.connect((nick_jid) => {
+            Conversation conversation = stream_interactor.get_module(ConversationManager.IDENTITY).create_conversation(nick_jid, model.conversation.account, Conversation.Type.GROUPCHAT_PM);
+            stream_interactor.get_module(ConversationManager.IDENTITY).start_conversation(conversation);
+
+            Application app = GLib.Application.get_default() as Application;
+            app.controller.select_conversation(conversation);
+        });
+        view_model.member_affiliation_changed.connect((real_jid, new_affiliation) => {
+            stream_interactor.get_module(MucManager.IDENTITY).change_affiliation(model.conversation.account, model.conversation.counterpart, real_jid, new_affiliation);
+        });
+        view_model.ban.connect((real_jid) => {
+            Muc.Affiliation affiliation = model.disco_features.contains(Muc.FEATURE_MEMBERS_ONLY) ? Muc.Affiliation.NONE : Muc.Affiliation.OUTCAST;
+            stream_interactor.get_module(MucManager.IDENTITY).change_affiliation(model.conversation.account, model.conversation.counterpart, real_jid, affiliation);
+        });
+    }
+
+    private static void update_permissions(
+            Ui.ViewModel.ConferenceMemberListRow member_list_row,
+            Muc.Affiliation own_affiliation,
+            Muc.Affiliation member_affiliation,
+            Gee.List<string> disco_features
+    ) {
+        bool own_is_admin = own_affiliation.greater_or_equal(Xmpp.Xep.Muc.Affiliation.ADMIN);
+        bool own_is_owner = own_affiliation == Xmpp.Xep.Muc.Affiliation.OWNER;
+        bool member_is_admin = member_affiliation.greater_or_equal(Xmpp.Xep.Muc.Affiliation.ADMIN);
+        bool members_only_room = disco_features.contains(Muc.FEATURE_MEMBERS_ONLY);
+        bool own_may_change_member = own_is_owner || (own_is_admin && !member_is_admin);
+
+        member_list_row.show_grant_membership = own_may_change_member && !own_is_owner && member_affiliation == Xmpp.Xep.Muc.Affiliation.NONE;
+        member_list_row.show_revoke_membership = own_may_change_member && !members_only_room && member_affiliation.greater_or_equal(Xmpp.Xep.Muc.Affiliation.MEMBER);
+        member_list_row.show_change_privileges = own_is_owner;
+        member_list_row.show_ban = own_may_change_member;
+
+        member_list_row.affiliation = member_affiliation;
     }
 
     private static string format_utc_offset_minutes(int utc_offset_minutes) {

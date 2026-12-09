@@ -141,6 +141,25 @@ public class EntityInfo : StreamInteractionModule, Object {
         return utc_offset_minutes;
     }
 
+    public Gee.List<string> get_features_offline(Account account, Jid jid) {
+        if (jid_features.has_key(jid)) {
+            return jid_features[jid];
+        }
+
+        // Get features for JID from database
+        var qry = db.entity.select()
+            .with(db.entity.account_id, "=", account.id)
+            .with(db.entity.jid_id, "=", db.get_jid_id(jid))
+            .with(db.entity.resource, "=", jid.resourcepart ?? "")
+            .join_with(db.entity_feature, db.entity.caps_hash, db.entity_feature.entity);
+
+        var features = new ArrayList<string>();
+        foreach (Row row in qry) {
+            features.add(row[db.entity_feature.feature]);
+        }
+        return features;
+    }
+
     public async bool has_feature(Account account, Jid jid, string feature) {
         int has_feature_cached = has_feature_cached_int(account, jid, feature);
         if (has_feature_cached != -1) {

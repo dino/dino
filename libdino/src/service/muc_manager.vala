@@ -12,6 +12,7 @@ public class MucManager : StreamInteractionModule, Object {
     public signal void left(Account account, Jid jid);
     public signal void subject_set(Account account, Jid jid, string? subject);
     public signal void room_info_updated(Account account, Jid muc_jid);
+    public signal void room_occupants_updated(Account account, Jid room, HashMap<Jid, Muc.Affiliation> affiliation_changes);
     public signal void private_room_occupants_updated(Account account, Jid room);
     public signal void invite_received(Account account, Jid room_jid, Jid from_jid, string? password, string? reason);
     public signal void voice_request_received(Account account, Jid room_jid, Jid from_jid, string nick);
@@ -286,9 +287,14 @@ public class MucManager : StreamInteractionModule, Object {
         if (stream != null) stream.get_module(Xep.Muc.Module.IDENTITY).kick(stream, jid.bare_jid, nick);
     }
 
-    public void change_affiliation(Account account, Jid jid, string nick, string role) {
+    public void change_affiliation(Account account, Jid muc_jid, Jid real_jid, Muc.Affiliation new_affiliation) {
         XmppStream? stream = stream_interactor.get_stream(account);
-        if (stream != null) stream.get_module(Xep.Muc.Module.IDENTITY).change_affiliation.begin(stream, jid.bare_jid, null, nick, role);
+        if (stream != null) stream.get_module(Xep.Muc.Module.IDENTITY).change_affiliation.begin(stream, muc_jid, real_jid, new_affiliation);
+    }
+
+    public void change_affiliation_legacy(Account account, Jid? jid, string? nick, string role) {
+        XmppStream? stream = stream_interactor.get_stream(account);
+        if (stream != null) stream.get_module(Xep.Muc.Module.IDENTITY).change_affiliation_legacy.begin(stream, jid.bare_jid, nick, role);
     }
 
     public void change_role(Account account, Jid jid, string nick, string role) {
@@ -402,7 +408,8 @@ public class MucManager : StreamInteractionModule, Object {
     public Jid? get_real_jid(Jid jid, Account account) {
         Xep.Muc.Flag? flag = get_muc_flag(account);
         if (flag != null) {
-            return flag.get_real_jid(jid);
+            Jid? real_jid = flag.get_real_jid(jid);
+            return real_jid != null ? real_jid.bare_jid : null;
         }
         return null;
     }
@@ -438,7 +445,14 @@ public class MucManager : StreamInteractionModule, Object {
         return null;
     }
 
-    public Gee.List<Jid>? get_offline_members(Jid jid, Account account) {
+    public Xep.Muc.Affiliation? get_own_affiliation(Conversation conversation) {
+        Xmpp.Jid? own_jid = stream_interactor.get_module(MucManager.IDENTITY).get_own_jid(conversation.counterpart, conversation.account);
+        if (own_jid == null) return null;
+
+        return stream_interactor.get_module(MucManager.IDENTITY).get_affiliation(conversation.counterpart, own_jid, conversation.account);
+    }
+
+    public Gee.List<Jid> get_offline_members(Jid jid, Account account) {
         Gee.List<Jid> ret = new ArrayList<Jid>(Jid.equals_func);
 
         var qry = db.muc_affiliation.select()
@@ -519,6 +533,7 @@ public class MucManager : StreamInteractionModule, Object {
         });
         stream_interactor.module_manager.get_module(account, Xep.Muc.Module.IDENTITY).received_affiliations.connect( (stream, muc_jid, affiliations, mav_since, mav_until) => {
             muc_affiliations.update_affiliations(account, muc_jid, affiliations, mav_since, mav_until);
+            room_occupants_updated(account, muc_jid, affiliations);
             if (is_private_room(account, muc_jid)) {
                 private_room_occupants_updated(account, muc_jid);
             }
@@ -644,6 +659,7 @@ public class MucManager : StreamInteractionModule, Object {
         }
 
         muc_affiliations.update_affiliations(account, muc_jid, affiliations, null, null);
+        room_occupants_updated(account, muc_jid, affiliations);
         if (is_private_room(account, muc_jid)) {
             private_room_occupants_updated(account, muc_jid);
         }
@@ -828,5 +844,4 @@ public class MucManager : StreamInteractionModule, Object {
         }
     }
 }
-
 }

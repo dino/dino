@@ -33,6 +33,7 @@ sources = files(
     'src/entity/settings.vala',
     'src/file_transfer/file_manager2.vala',
     'src/file_transfer/http_transfer.vala',
+    'src/model/muc.vala',
     'src/plugin/interfaces.vala',
     'src/plugin/loader.vala',
     'src/plugin/registry.vala',

@@ -30,7 +30,7 @@ namespace Dino.Ui.ConversationDetails {
         public Box? room_config_box = null;
 
         public StackPage? member_stack_page = null;
-        public Box? member_box = null;
+        public Adw.Bin? member_box = null;
 
         private SimpleAction block_action = new SimpleAction.stateful("block", VariantType.INT32, new Variant.int32(ViewModel.ConversationDetails.BlockState.UNBLOCK));
 
@@ -57,9 +57,7 @@ namespace Dino.Ui.ConversationDetails {
             model.settings_rows.items_changed.connect(populate_about_tab);
             // TODO add_room_configuration_tab_element gets called even after the window is closed
             model.notify["room-configuration-rows"].connect(add_room_configuration_tab_element);
-
-            model.notify["members"].connect(create_members);
-            create_members();
+            model.notify["show-members-tab"].connect(create_members);
 
             // Create block action
             SimpleActionGroup block_action_group = new SimpleActionGroup();
@@ -159,28 +157,129 @@ namespace Dino.Ui.ConversationDetails {
             }
         }
 
+        class MembersFilter : Filter {
+            public string search_string { get; set; default=""; }
+
+            public override Gtk.FilterMatch get_strictness () {
+                return FilterMatch.SOME;
+            }
+
+            public override bool match (GLib.Object? item) {
+                Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) item;
+                return model.name.down().contains(search_string.down()) || model.jid.down().contains(search_string.down());
+            }
+        }
+
         private void create_members() {
-            if (model.members_sorted.n_items == 0) return;
+            if (!model.show_members_tab) return;
 
-            var selection_model = new NoSelection(model.members_sorted);
-            var item_factory = new BuilderListItemFactory.from_resource(null, "/im/dino/Dino/muc_member_list_row.ui");
-            var list_view = new ListView(selection_model, item_factory) { single_click_activate = true };
-            list_view.add_css_class("card");
-            list_view.activate.connect((position) => {
-//                var widget = (Gtk.Widget) list_view.observe_children().get_item(position);
-//                var name_label = widget.get_template_child(Type.OBJECT, "name-label");
-//                print(widget.get_type().name());
+            var search_filter = new MembersFilter();
+            var filter_model = new FilterListModel(model.members, search_filter);
+            filter_model.set_filter(search_filter);
+            var selection_model = new NoSelection(filter_model);
 
-//                var popover = new Popover();
-//                popover.parent = widget;
-//                popover.popup();
+//            var item_factory = new BuilderListItemFactory.from_resource(null, "/im/dino/Dino/muc_member_list_row.ui");
 
+            SignalListItemFactory item_factory = new SignalListItemFactory();
+            item_factory.setup.connect((obj) => {
+                ListItem list_item = (ListItem) obj;
+                MemberListItem view = new MemberListItem();
+                list_item.child = view;
 
-                var row_view_model = (Ui.Model.ConferenceMember) model.members_sorted.get_item(position);
-                print(@"$(position) $(row_view_model.name)\n");
+                var privilege_action = new SimpleAction.stateful("privilege", VariantType.INT32, new Variant.int32(0));
+                privilege_action.activate.connect((variant) => {
+                    Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) list_item.get_item();
+                    model.member_affiliation_changed((Muc.Affiliation) variant.get_int32());
+                });
+
+                var pm_action = new SimpleAction("private-message", null);
+                pm_action.activate.connect(() => {
+                    Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) list_item.get_item();
+                    model.private_message_started();
+                });
+
+                var give_membership_action = new SimpleAction("give_membership", null);
+                give_membership_action.activate.connect(() => {
+                    Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) list_item.get_item();
+                    model.member_affiliation_changed(Muc.Affiliation.MEMBER);
+                });
+
+                var revoke_membership_action = new SimpleAction("revoke_membership", null);
+                revoke_membership_action.activate.connect(() => {
+                    Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) list_item.get_item();
+                    model.member_affiliation_changed(Muc.Affiliation.NONE);
+                });
+
+                var ban_action = new SimpleAction("ban", null);
+                ban_action.activate.connect(() => {
+                    Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) list_item.get_item();
+                    model.ban();
+                });
+
+                // TODO test this
+                /*
+                var list_item_expr = new ObjectExpression(list_item);
+                var model_expr = new PropertyExpression(typeof(ListItem), list_item_expr, "item");
+                var show_change_privileges_expr = new PropertyExpression(typeof(Ui.ViewModel.ConferenceMemberListRow), model_expr, "show-change-privileges");
+                show_change_privileges_expr.bind(privilege_action, "enabled", null);
+                */
+
+                SimpleActionGroup action_group = new SimpleActionGroup();
+                action_group.add_action(privilege_action);
+                action_group.add_action(pm_action);
+                action_group.add_action(give_membership_action);
+                action_group.add_action(revoke_membership_action);
+                action_group.add_action(ban_action);
+                view.menu_button.insert_action_group("muc_member", action_group);
+                list_item.set_data<SimpleActionGroup>("member_action_group", action_group);
+            });
+            item_factory.bind.connect((obj) => {
+                ListItem list_item = (ListItem) obj;
+                Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) list_item.get_item();
+                MemberListItem view = (MemberListItem) list_item.child;
+
+                view.model = model;
+
+                SimpleActionGroup action_group = list_item.get_data<SimpleActionGroup>("member_action_group");
+
+                var bindings = new ArrayList<Binding>();
+                bindings.add(model.bind_property("affiliation", action_group.lookup("privilege"), "state", BindingFlags.SYNC_CREATE, (_, from, ref to) => {
+                    to = new Variant.int32((int) (Muc.Affiliation) from);
+                    return true;
+                }));
+                bindings.add(model.bind_property("show-change-privileges", action_group.lookup("privilege"), "enabled", BindingFlags.SYNC_CREATE));
+                bindings.add(model.bind_property("show-grant-membership", action_group.lookup("give_membership"), "enabled", BindingFlags.SYNC_CREATE));
+                bindings.add(model.bind_property("show-revoke-membership", action_group.lookup("revoke_membership"), "enabled", BindingFlags.SYNC_CREATE));
+                bindings.add(model.bind_property("show-ban", action_group.lookup("ban"), "enabled", BindingFlags.SYNC_CREATE));
+
+                list_item.set_data<ArrayList<Binding>>("bindings", bindings);
+            });
+            item_factory.unbind.connect((obj) => {
+                ListItem list_item = (ListItem) obj;
+                var bindings = list_item.steal_data<ArrayList<Binding>>("bindings");
+                if (bindings != null) {
+                    foreach (Binding binding in bindings) {
+                        binding.unbind();
+                    }
+                }
             });
 
-            add_members_tab_element(list_view);
+            var list_box = new ListView(selection_model, item_factory) { valign=Align.START };
+            list_box.add_css_class("card");
+
+            var scrolled_window = new ScrolledWindow() { vexpand = true };
+            scrolled_window.set_child(list_box);
+
+            Box box = new Box(Orientation.VERTICAL, 12) { margin_bottom=12 };
+            SearchEntry search_entry = new SearchEntry() { placeholder_text = _("Search members") };
+            search_entry.changed.connect(() => {
+                search_filter.search_string = search_entry.text;
+                search_filter.changed(FilterChange.DIFFERENT);
+            });
+            box.append(search_entry);
+            box.append(scrolled_window);
+
+            add_members_tab_element(box);
         }
 
         private void populate_about_tab() {
@@ -241,17 +340,21 @@ namespace Dino.Ui.ConversationDetails {
 
         public void add_members_tab_element(Widget widget) {
             if (member_stack_page == null) {
-                member_box = new Box(Orientation.VERTICAL, 12) { margin_end = 12, margin_start = 12, margin_top = 18 };
-                member_stack_page = stack.add_child(member_box);
+                member_box = new Adw.Bin() { margin_end = 12, margin_start = 12, margin_top = 18 };
+                var clamp = new Adw.Clamp();
+                clamp.set_child(member_box);
+                member_stack_page = stack.add_child(clamp);
                 member_stack_page.title = _("Members");
                 member_stack_page.name = "member";
             }
-            member_box.append(widget);
+            member_box.set_child(widget);
         }
     }
 
     [GtkTemplate (ui = "/im/dino/Dino/muc_member_list_row.ui")]
-    public class Dino.Ui.ConversationDetails.MemberListItem : Gtk.Widget {
+    public class MemberListItem : Gtk.Box {
+        [GtkChild] public unowned MenuButton menu_button;
 
+        public Ui.ViewModel.ConferenceMemberListRow model { get; construct set; }
     }
 }

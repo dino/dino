@@ -197,7 +197,7 @@ public class ChatInputController : Object {
                         if (user_role.length >= 2) {
                             string nick = string.joinv(" ", user_role[0:user_role.length - 1]).strip();
                             string role = user_role[user_role.length - 1].strip();
-                            stream_interactor.get_module(MucManager.IDENTITY).change_affiliation(conversation.account, conversation.counterpart, nick, role);
+                            stream_interactor.get_module(MucManager.IDENTITY).change_affiliation_legacy(conversation.account, conversation.counterpart, nick, role);
                         }
                     }
                     return;

@@ -37,7 +37,50 @@ public enum Affiliation {
     ADMIN,
     MEMBER,
     OUTCAST,
-    OWNER
+    OWNER;
+
+    public bool greater_or_equal(Affiliation affiliation) {
+        if (affiliation == OWNER) {
+            return this == OWNER;
+        } else if (affiliation == ADMIN) {
+            return this == OWNER || this == ADMIN;
+        } else if (affiliation == MEMBER) {
+            return this == OWNER || this == ADMIN || this == MEMBER;
+        }
+        return false;
+    }
+
+    public static Affiliation parse(string affiliation_str) {
+        switch (affiliation_str) {
+            case "owner":
+                return Affiliation.OWNER;
+            case "admin":
+                return Affiliation.ADMIN;
+            case "member":
+                return Affiliation.MEMBER;
+            case "outcast":
+                return Affiliation.OUTCAST;
+            default:
+                return Affiliation.NONE;
+        }
+    }
+
+    public string to_string() {
+        switch (this) {
+            case Affiliation.OWNER:
+                return "owner";
+            case Affiliation.ADMIN:
+                return "admin";
+            case Affiliation.MEMBER:
+                return "member";
+            case Affiliation.OUTCAST:
+                return "outcast";
+            case Affiliation.NONE:
+                return "none";
+            default:
+                assert_not_reached();
+        }
+    }
 }
 
 public enum Role {
@@ -222,14 +265,20 @@ public class Module : XmppStreamModule {
         stream.get_module(Iq.Module.IDENTITY).send_iq(stream, iq);
     }
 
-    public async void change_affiliation(XmppStream stream, Jid muc_jid, Jid? user_jid, string? nick, string new_affiliation) throws IOError {
+    public async void change_affiliation(XmppStream stream, Jid muc_jid, Jid real_jid, Affiliation new_affiliation) throws IOError {
         StanzaNode item_node = new StanzaNode.build("item", NS_URI_ADMIN)
-                .put_attribute("affiliation", new_affiliation, NS_URI_ADMIN);
-        if (user_jid != null) {
-            // Some servers don't allow full JIDs and reply error:modify - jid-malformed - "Bare JID expected, got full JID". Make them bare JIDs.
-            item_node.put_attribute("jid", user_jid.bare_jid.to_string(), NS_URI_ADMIN);
-        }
-        if (nick != null) item_node.put_attribute("nick", nick, NS_URI_ADMIN);
+                .put_attribute("affiliation", new_affiliation.to_string(), NS_URI_ADMIN)
+                .put_attribute("jid", real_jid.bare_jid.to_string(), NS_URI_ADMIN);
+
+        StanzaNode query = new StanzaNode.build("query", NS_URI_ADMIN).add_self_xmlns().put_node(item_node);
+        Iq.Stanza iq = new Iq.Stanza.set(query) { to=muc_jid };
+        yield stream.get_module(Iq.Module.IDENTITY).send_iq_async(stream, iq);
+    }
+
+    public async void change_affiliation_legacy(XmppStream stream, Jid muc_jid, string nick, string new_affiliation) throws IOError {
+        StanzaNode item_node = new StanzaNode.build("item", NS_URI_ADMIN)
+                .put_attribute("affiliation", new_affiliation, NS_URI_ADMIN)
+                .put_attribute("nick", nick, NS_URI_ADMIN);
 
         StanzaNode query = new StanzaNode.build("query", NS_URI_ADMIN).add_self_xmlns().put_node(item_node);
         Iq.Stanza iq = new Iq.Stanza.set(query) { to=muc_jid };
@@ -362,7 +411,7 @@ public class Module : XmppStreamModule {
                 string? affiliation_str = x_node.get_deep_attribute("item", "affiliation");
                 Affiliation? affiliation = null;
                 if (affiliation_str != null) {
-                    affiliation = parse_affiliation(affiliation_str);
+                    affiliation = Affiliation.parse(affiliation_str);
                     flag.set_affiliation(presence.from.bare_jid, presence.from, affiliation);
                 }
                 string? jid_ = x_node.get_deep_attribute("item", "jid");
@@ -449,7 +498,7 @@ public class Module : XmppStreamModule {
             if (jid__ != null && affiliation_ != null) {
                 try {
                     Jid jid_ = Jid.from_string(jid__);
-                    stream.get_flag(Flag.IDENTITY).set_offline_member(iq_result.from, jid_, parse_affiliation(affiliation_));
+                    stream.get_flag(Flag.IDENTITY).set_offline_member(iq_result.from, jid_, Affiliation.parse(affiliation_));
                     ret_jids.add(jid_);
                 } catch (InvalidJidError e) {
                     warning("Received invalid occupant jid: %s", e.message);
@@ -465,23 +514,6 @@ public class Module : XmppStreamModule {
             ret.add(int.parse(status_node.get_attribute("code")));
         }
         return ret;
-    }
-
-    public static Affiliation parse_affiliation(string affiliation_str) {
-        Affiliation affiliation;
-        switch (affiliation_str) {
-            case "admin":
-                affiliation = Affiliation.ADMIN; break;
-            case "member":
-                affiliation = Affiliation.MEMBER; break;
-            case "outcast":
-                affiliation = Affiliation.OUTCAST; break;
-            case "owner":
-                affiliation = Affiliation.OWNER; break;
-            default:
-                affiliation = Affiliation.NONE; break;
-        }
-        return affiliation;
     }
 
     private static Role parse_role(string role_str) {
@@ -549,7 +581,7 @@ public class ReceivedPipelineListener : StanzaListener<MessageStanza> {
                             string jid_str = item_node.get_attribute("jid", Muc.NS_URI_USER);
                             Jid real_jid = Jid.from_string(jid_str);
                             string affiliation_str = item_node.get_attribute("affiliation", Muc.NS_URI_USER);
-                            Muc.Affiliation affiliation = Muc.Module.parse_affiliation(affiliation_str);
+                            Muc.Affiliation affiliation = Affiliation.parse(affiliation_str);
 
                             affiliations[real_jid] = affiliation;
 

@@ -1,86 +1,142 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface>
-  <template class="GtkListItem">
-    <property name="child">
+  <requires lib="gtk" version="4.0"/>
+  <template class="DinoUiConversationDetailsMemberListItem">
+    <property name="orientation">horizontal</property>
+    <property name="margin-top">10</property>
+    <property name="margin-bottom">10</property>
+    <property name="margin-start">7</property>
+    <property name="margin-end">14</property>
+    <child>
+      <object class="DinoUiAvatarPicture" id="picture">
+        <property name="height-request">35</property>
+        <property name="width-request">35</property>
+        <property name="valign">start</property>
+        <binding name="model">
+          <lookup name="avatar" type="DinoUiViewModelConferenceMemberListRow">
+            <lookup name="model">DinoUiConversationDetailsMemberListItem</lookup>
+          </lookup>
+        </binding>
+      </object>
+    </child>
+    <child>
       <object class="GtkBox">
+        <property name="margin-start">10</property>
         <property name="orientation">horizontal</property>
-        <property name="margin-top">10</property>
-        <property name="margin-bottom">10</property>
-        <property name="margin-start">7</property>
-        <property name="margin-end">14</property>
+        <property name="valign">center</property>
         <child>
-          <object class="DinoUiAvatarPicture" id="picture">
-            <property name="height-request">35</property>
-            <property name="width-request">35</property>
-            <property name="valign">start</property>
-            <binding name="model">
-              <lookup name="avatar" type="DinoUiViewModelConferenceMemberListRow">
-                <lookup name="item">GtkListItem</lookup>
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="valign">center</property>
+            <child>
+              <object class="GtkLabel" id="name_label">
+                <property name="max_width_chars">1</property>
+                <property name="ellipsize">end</property>
+                <property name="hexpand">True</property>
+                <property name="margin-end">7</property>
+                <property name="xalign">0</property>
+                <binding name="label">
+                  <lookup name="name" type="DinoUiViewModelConferenceMemberListRow">
+                    <lookup name="model">DinoUiConversationDetailsMemberListItem</lookup>
+                  </lookup>
+                </binding>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="jid_label">
+                <property name="ellipsize">end</property>
+                <property name="xalign">0</property>
+                <property name="margin-end">7</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
+                <attributes>
+                  <attribute name="scale" value="0.8"/>
+                </attributes>
+                <binding name="label">
+                  <lookup name="jid" type="DinoUiViewModelConferenceMemberListRow">
+                    <lookup name="model">DinoUiConversationDetailsMemberListItem</lookup>
+                  </lookup>
+                </binding>
+                <binding name="visible">
+                  <lookup name="show-jid" type="DinoUiViewModelConferenceMemberListRow">
+                    <lookup name="model">DinoUiConversationDetailsMemberListItem</lookup>
+                  </lookup>
+                </binding>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="affiliation_label">
+            <property name="margin-end">6</property>
+            <property name="xalign">1</property>
+            <property name="valign">center</property>
+            <style>
+              <class name="dim-label"/>
+            </style>
+            <binding name="label">
+              <lookup name="affiliation-str" type="DinoUiViewModelConferenceMemberListRow">
+                <lookup name="model">DinoUiConversationDetailsMemberListItem</lookup>
               </lookup>
             </binding>
           </object>
         </child>
         <child>
-          <object class="GtkBox">
-            <property name="margin-start">10</property>
-            <property name="orientation">vertical</property>
-            <child>
-              <object class="GtkBox">
-                <property name="orientation">horizontal</property>
-                <child>
-                  <object class="GtkLabel" id="name_label">
-                    <property name="max_width_chars">1</property>
-                    <property name="ellipsize">end</property>
-                    <property name="hexpand">True</property>
-                    <property name="margin-end">7</property>
-                    <property name="xalign">0</property>
-                    <binding name="label">
-                      <lookup name="name" type="DinoUiViewModelConferenceMemberListRow">
-                        <lookup name="item">GtkListItem</lookup>
-                      </lookup>
-                    </binding>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="affiliation_label">
-                    <property name="margin-end">6</property>
-                    <property name="xalign">1</property>
-                    <binding name="label">
-                      <lookup name="affiliation-str" type="DinoUiViewModelConferenceMemberListRow">
-                        <lookup name="item">GtkListItem</lookup>
-                      </lookup>
-                    </binding>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkBox">
-                <property name="spacing">4</property>
-                <property name="orientation">horizontal</property>
-                <child>
-                  <object class="GtkLabel" id="jid_label">
-                    <property name="ellipsize">end</property>
-                    <property name="xalign">0</property>
-                    <property name="margin-end">7</property>
-                    <style>
-                      <class name="dim-label"/>
-                    </style>
-                    <attributes>
-                      <attribute name="scale" value="0.8"/>
-                    </attributes>
-                    <binding name="label">
-                      <lookup name="jid" type="DinoUiViewModelConferenceMemberListRow">
-                        <lookup name="item">GtkListItem</lookup>
-                      </lookup>
-                    </binding>
-                  </object>
-                </child>
-              </object>
-            </child>
+          <object class="GtkMenuButton" id="menu_button">
+            <style>
+              <class name="flat"/>
+            </style>
+            <property name="icon-name">dino-view-more-symbolic</property>
+            <property name="menu_model">
+              <menu id="menu">
+                <section>
+                  <item>
+                    <attribute name="action">muc_member.private-message</attribute>
+                    <attribute name="label" translatable="yes">Send private message</attribute>
+                  </item>
+                  <item>
+                    <attribute name="action">muc_member.give_membership</attribute>
+                    <attribute name="label" translatable="yes">Grant membership</attribute>
+                    <attribute name="hidden-when">action-disabled</attribute>
+                  </item>
+                  <submenu>
+                    <attribute name="label" translatable="yes">Manage privileges</attribute>
+                    <attribute name="action">muc_member.privilege</attribute>
+                    <attribute name="target" type="i">-1</attribute>
+                    <attribute name="hidden-when">action-disabled</attribute>
+                    <item>
+                      <attribute name="label" translatable="yes">Owner</attribute>
+                      <attribute name="action">muc_member.privilege</attribute>
+                      <attribute name="target" type="i">4</attribute>
+                    </item>
+                    <item>
+                      <attribute name="label" translatable="yes">Admin</attribute>
+                      <attribute name="action">muc_member.privilege</attribute>
+                      <attribute name="target" type="i">1</attribute>
+                    </item>
+                    <item>
+                      <attribute name="label" translatable="yes">Member</attribute>
+                      <attribute name="action">muc_member.privilege</attribute>
+                      <attribute name="target" type="i">2</attribute>
+                    </item>
+                  </submenu>
+                  <item>
+                    <attribute name="action">muc_member.revoke_membership</attribute>
+                    <attribute name="label" translatable="yes">Revoke membership</attribute>
+                    <attribute name="hidden-when">action-disabled</attribute>
+                  </item>
+                  <item>
+                    <attribute name="action">muc_member.ban</attribute>
+                    <attribute name="label" translatable="yes">Remove from room</attribute>
+                    <attribute name="hidden-when">action-disabled</attribute>
+                  </item>
+                </section>
+              </menu>
+            </property>
           </object>
         </child>
       </object>
-    </property>
+    </child>
   </template>
 </interface>
