@@ -26,8 +26,8 @@ namespace Dino.Ui.Util {
                 if (w == null) continue;
                 preference_group.add(w);
             }
-
         }
+        if (preference_group != null) preference_groups.add(preference_group);
 
         return preference_groups;
     }
