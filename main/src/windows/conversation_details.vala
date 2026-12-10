@@ -178,11 +178,10 @@ namespace Dino.Ui.ConversationDetails {
             filter_model.set_filter(search_filter);
             var selection_model = new NoSelection(filter_model);
 
-//            var item_factory = new BuilderListItemFactory.from_resource(null, "/im/dino/Dino/muc_member_list_row.ui");
-
             SignalListItemFactory item_factory = new SignalListItemFactory();
             item_factory.setup.connect((obj) => {
                 ListItem list_item = (ListItem) obj;
+                list_item.activatable = false;
                 MemberListItem view = new MemberListItem();
                 list_item.child = view;
 
@@ -196,6 +195,7 @@ namespace Dino.Ui.ConversationDetails {
                 pm_action.activate.connect(() => {
                     Ui.ViewModel.ConferenceMemberListRow model = (Ui.ViewModel.ConferenceMemberListRow) list_item.get_item();
                     model.private_message_started();
+                    close();
                 });
 
                 var give_membership_action = new SimpleAction("give_membership", null);

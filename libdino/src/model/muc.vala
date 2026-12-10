@@ -6,16 +6,16 @@ using Dino.Entities;
 
 namespace Dino {
     public class ConferenceMember : Object {
-        public Jid? nick_jid { get; set; }
+        public Jid? nick_jid { owned get { return nick_jids.size > 0 ? nick_jids[0] : null; } }
+        public ArrayList<Jid> nick_jids = new ArrayList<Jid>();
         public Jid? real_jid { get; set; }
         public Xmpp.Xep.Muc.Affiliation affiliation { get; set; }
     }
 
     private class MucDetails : Object {
         public GLib.ListStore member_list_store = new GLib.ListStore(typeof(Dino.ConferenceMember));
-        public ArrayList<ConferenceMember> members = new ArrayList<ConferenceMember>();
-        public WeakMap<Jid, ConferenceMember> member_by_real_jid = new WeakMap<Jid, ConferenceMember>();
-        public WeakMap<Jid, ConferenceMember> member_by_nick_jid = new WeakMap<Jid, ConferenceMember>();
+        public HashMap<Jid, ConferenceMember> member_by_real_jid = new HashMap<Jid, ConferenceMember>();
+        public HashMap<Jid, ConferenceMember> member_by_nick_jid = new HashMap<Jid, ConferenceMember>();
 
         public void set_members(Gee.List<ConferenceMember> members) {
             foreach (ConferenceMember member in members) {
@@ -25,26 +25,38 @@ namespace Dino {
 
         public void add_member(ConferenceMember member) {
             this.member_list_store.append(member);
-            this.members.add(member);
             if (member.real_jid != null) this.member_by_real_jid[member.real_jid] = member;
-            if (member.nick_jid != null) this.member_by_nick_jid[member.nick_jid] = member;
+            foreach (var nick_jid in member.nick_jids) {
+                this.member_by_nick_jid[nick_jid] = member;
+            }
         }
 
         public void remove_member(ConferenceMember member) {
-            uint position = get_position(member);
-            member_list_store.remove(position);
-            members.remove(member);
+            int position = get_position(member);
+            if (position != -1) {
+                member_list_store.remove(position);
+                if (member.real_jid != null) this.member_by_real_jid.unset(member.real_jid);
+                foreach (var nick_jid in member.nick_jids) {
+                    this.member_by_nick_jid.unset(nick_jid);
+                }
+            }
         }
 
-        public uint get_position(ConferenceMember member) {
+        public int get_position(ConferenceMember member) {
             uint position;
-            member_list_store.find(member, out position);
-            return position;
+            bool exists = member_list_store.find(member, out position);
+            if (exists) {
+                return (int) position;
+            } else {
+                return -1;
+            }
         }
 
         public void announce_changed(ConferenceMember member) {
             var position = get_position(member);
-            member_list_store.items_changed(position, 1, 1);
+            if (position != -1) {
+                member_list_store.items_changed(position, 1, 1);
+            }
         }
     }
 
@@ -77,14 +89,14 @@ namespace Dino {
                     var affiliation = affiliation_changes[real_jid];
 
                     ConferenceMember? conference_member = muc_details.member_by_real_jid[real_jid];
-                    if (conference_member != null) {
+                    if (affiliation == Muc.Affiliation.NONE || affiliation == Muc.Affiliation.OUTCAST) {
+                        if (conference_member != null) {
+                            muc_details.remove_member(conference_member);
+                        }
+                    } else if (conference_member != null) {
                         if (conference_member.affiliation != affiliation) {
-                            if (affiliation == Muc.Affiliation.NONE || affiliation == Muc.Affiliation.OUTCAST) {
-                                muc_details.remove_member(conference_member);
-                            } else {
-                                conference_member.affiliation = affiliation;
-                                muc_details.announce_changed(conference_member);
-                            }
+                            conference_member.affiliation = affiliation;
+                            muc_details.announce_changed(conference_member);
                         }
                     } else {
                         muc_details.add_member(new ConferenceMember() {
@@ -101,22 +113,27 @@ namespace Dino {
                 if (muc_details == null) return;
 
                 Jid? real_jid = muc_manager.get_real_jid(nick_jid, account);
-                Muc.Affiliation? affiliation = muc_manager.get_affiliation(muc_jid, nick_jid, account);
+                Muc.Affiliation affiliation = muc_manager.get_affiliation(muc_jid, nick_jid, account) ?? Muc.Affiliation.NONE;
 
-                if (muc_details.member_by_nick_jid.contains(nick_jid)) {
-                    muc_details.member_by_nick_jid[nick_jid].affiliation = affiliation;
-
+                if (muc_details.member_by_nick_jid.has_key(nick_jid)) {
                     var conference_member = muc_details.member_by_nick_jid[nick_jid];
+                    if (conference_member.affiliation != affiliation) {
+                        conference_member.affiliation = affiliation;
+                        muc_details.announce_changed(conference_member);
+                    }
+                } else if (real_jid != null && muc_details.member_by_real_jid.has_key(real_jid)) {
+                    var conference_member = muc_details.member_by_real_jid[real_jid];
+                    conference_member.nick_jids.add(nick_jid);
+                    conference_member.affiliation = affiliation;
+                    muc_details.member_by_nick_jid[nick_jid] = conference_member;
                     muc_details.announce_changed(conference_member);
-                } else if (muc_details.member_by_real_jid.contains(real_jid)) {
-                    muc_details.member_by_real_jid[real_jid].nick_jid = nick_jid;
-                    muc_details.member_by_real_jid[real_jid].affiliation = affiliation;
                 } else {
-                    muc_details.add_member(new ConferenceMember() {
-                        nick_jid = nick_jid,
+                    var conference_member = new ConferenceMember() {
                         real_jid = real_jid,
                         affiliation = affiliation
-                    });
+                    };
+                    conference_member.nick_jids.add(nick_jid);
+                    muc_details.add_member(conference_member);
                 }
             });
 
@@ -127,15 +144,19 @@ namespace Dino {
 
                 ConferenceMember? conference_member = muc_details.member_by_nick_jid[nick_jid];
                 if (conference_member != null) {
-                    if (conference_member.affiliation.greater_or_equal(Muc.Affiliation.MEMBER)) {
-                        conference_member.nick_jid = null;
+                    muc_details.member_by_nick_jid.unset(nick_jid);
+
+                    // If we know the real_jid of a member/admin/owner, keep the entry
+                    var keep_occupant = conference_member.real_jid != null && conference_member.affiliation.greater_or_equal(Muc.Affiliation.MEMBER);
+
+                    if (keep_occupant || conference_member.nick_jids.size > 1) {
+                        conference_member.nick_jids.remove(nick_jid);
+                        muc_details.announce_changed(conference_member);
                     } else {
-                        muc_details.remove_member(muc_details.member_by_nick_jid[nick_jid]);
+                        muc_details.remove_member(conference_member);
                     }
                 }
             });
-
-
         }
 
         private MucDetails? get_muc_details(Jid muc_jid, Account account) {
@@ -155,7 +176,7 @@ namespace Dino {
         }
 
         public GLib.ListStore get_conference_members(Jid muc_jid, Account account) {
-            HashMap<Jid, ConferenceMember> offline_members_by_real_jid = new HashMap<Jid, ConferenceMember>(Jid.hash_bare_func, Jid.equals_bare_func);
+            HashMap<Jid, ConferenceMember> members_by_real_jid = new HashMap<Jid, ConferenceMember>(Jid.hash_bare_func, Jid.equals_bare_func);
             Gee.List<ConferenceMember> members = new ArrayList<ConferenceMember>();
 
             var qry = db.muc_affiliation.select()
@@ -168,21 +189,24 @@ namespace Dino {
                     affiliation = (Xep.Muc.Affiliation) affiliation_row[db.muc_affiliation.affiliation]
                 };
                 members.add(conference_member);
-                offline_members_by_real_jid[conference_member.real_jid] = conference_member;
+                members_by_real_jid[conference_member.real_jid] = conference_member;
             }
 
             Gee.List<Jid>? occupants = muc_manager.get_occupants(muc_jid, account);
             foreach (Jid nick_jid in occupants) {
                 Jid? real_jid = muc_manager.get_real_jid(nick_jid, account);
-                if (real_jid != null && offline_members_by_real_jid.has_key(real_jid)) {
-                    offline_members_by_real_jid[real_jid].nick_jid = nick_jid;
+                if (real_jid != null && members_by_real_jid.has_key(real_jid)) {
+                    members_by_real_jid[real_jid].nick_jids.add(nick_jid);
                 } else {
-                    var affiliation = stream_interactor.get_module(MucManager.IDENTITY).get_affiliation(muc_jid, nick_jid, account);
-                    members.add(new ConferenceMember() {
-                        nick_jid = nick_jid,
-                        real_jid = real_jid != null ? real_jid.bare_jid : null,
+                    var affiliation = stream_interactor.get_module(MucManager.IDENTITY).get_affiliation(muc_jid, nick_jid, account) ?? Muc.Affiliation.NONE;
+                    var conference_member = new ConferenceMember() {
+                        real_jid = real_jid,
                         affiliation = affiliation
-                    });
+                    };
+                    conference_member.nick_jids.add(nick_jid);
+
+                    if (real_jid != null) members_by_real_jid[real_jid] = conference_member;
+                    members.add(conference_member);
                 }
             }
 
