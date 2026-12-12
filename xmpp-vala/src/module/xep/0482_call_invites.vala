@@ -25,7 +25,7 @@ namespace Xmpp.Xep.CallInvites {
         }
 
         public void send_propose(XmppStream stream, string call_id, Jid invitee, bool video, bool multi, string message_type, StanzaNode method, StanzaNode? legacy_method = null) {
-            MessageStanza invite_message = new MessageStanza() { to=invitee, type_=message_type };
+            MessageStanza invite_message = new MessageStanza(call_id) { to=invitee, type_=message_type };
             invite_message.stanza.put_node(
                     new StanzaNode.build("invite", NS_URI).add_self_xmlns()
                             .put_attribute("id", call_id)
@@ -134,7 +134,10 @@ namespace Xmpp.Xep.CallInvites {
             if (relevant_node == null) return;
 
             string? call_id = relevant_node.get_attribute("id");
-            if (call_id == null) return;
+            if ((call_id == null || call_id == "") && relevant_node.ns_uri == NS_URI && relevant_node.name == "invite") {
+                call_id = get_invite_call_id(message);
+            }
+            if (call_id == null || call_id == "") return;
 
             if (relevant_node.name == "invite" || /* custom legacy */relevant_node.name == "propose") {
                 if (relevant_node.sub_nodes.is_empty) return;
@@ -159,10 +162,23 @@ namespace Xmpp.Xep.CallInvites {
                 case "reject":
                     call_rejected(message.from, message.to, call_id, message.type_);
                     break;
+                case "left":
                 case "finish":
                     call_left(message.from, message.to, call_id, message.type_);
                     break;
             }
+        }
+
+        private static string? get_invite_call_id(MessageStanza message) {
+            if (message.type_ == MessageStanza.TYPE_GROUPCHAT) {
+                if (message.from == null) return null;
+                return UniqueStableStanzaIDs.get_stanza_id(message, message.from.bare_jid);
+            }
+            string? origin_id = UniqueStableStanzaIDs.get_origin_id(message);
+            if (origin_id != null && origin_id != "") {
+                return origin_id;
+            }
+            return message.id;
         }
 
         public override void attach(XmppStream stream) {
