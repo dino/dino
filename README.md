@@ -7,6 +7,13 @@ It supports calls, encryption, file transfers, group chats and more.
 
 ![screenshot](https://dino.im/img/appdata/screenshot-dino-0.4-main-2244x1644@2.png)
 
+Accounts and servers
+--------------------
+Dino is an XMPP client; it does not provide accounts or host an XMPP server.
+You can use an existing public XMPP provider or run your own server. See the
+[list of XMPP providers](https://providers.xmpp.net/) and the
+[XMPP server software directory](https://xmpp.org/software/) for options.
+
 Installation
 ------------
 Have a look at the [prebuilt packages](https://github.com/dino/dino/wiki/Distribution-Packages).
