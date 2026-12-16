@@ -50,6 +50,7 @@ public class Dino.Ui.ViewModel.ConversationDetails : Object {
 
     public bool show_members_tab { get; set; }
     public SortListModel members = new SortListModel(null, new MucMemberSorter());
+    public bool members_only { get; set; }
 }
 
 public class MucMemberSorter : Sorter {
@@ -85,7 +86,8 @@ public class Dino.Ui.Model.ConversationDetails : Object {
     public Gee.List<string> disco_features = new ArrayList<string>();
     public Muc.Affiliation own_affiliation { get; set; default = Muc.Affiliation.NONE; }
 
-    public GLib.ListStore members = new GLib.ListStore(typeof(Dino.ConferenceMember));
+    public GLib.ListStore members { get; set; }
+    public Room? room { get; set; }
 
     public void populate(StreamInteractor stream_interactor, Conversation conversation) {
         this.conversation = conversation;
@@ -110,6 +112,7 @@ public class Dino.Ui.Model.ConversationDetails : Object {
             var muc_manager = stream_interactor.get_module(MucManager.IDENTITY);
 
             this.members = stream_interactor.get_module(MucModels.IDENTITY).get_conference_members(conversation.counterpart, conversation.account);
+            this.room = stream_interactor.get_module(MucModels.IDENTITY).create_room_model(conversation);
 
             this.disco_features = stream_interactor.get_module(EntityInfo.IDENTITY).get_features_offline(conversation.account, conversation.counterpart);
 

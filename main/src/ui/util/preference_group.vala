@@ -88,7 +88,7 @@ namespace Dino.Ui.Util {
                 subtitle_selectable = true
             };
             row_text.bind_property("text", view, "subtitle", BindingFlags.SYNC_CREATE, null_string_to_empty);
-            view.add_css_class("property");
+            if (row_text.property_style) view.add_css_class("property");
         }
 
         var toggle_view_model = preferences_row as ViewModel.PreferencesRow.Toggle;

@@ -13,7 +13,7 @@ namespace Dino.Ui.ConversationDetails {
 
         view_model.show_members_tab = model.conversation.type_ == Conversation.Type.GROUPCHAT;
         view_model.members.set_model(new MapListModel(model.members, (item) => {
-            var conference_member = (ConferenceMember) item;
+            var conference_member = (MucMember) item;
 
             bool show_jid = conference_member.real_jid != null;
             string? name = null;
@@ -270,6 +270,38 @@ namespace Dino.Ui.ConversationDetails {
             if (preferences_row != null) {
                 view_model.about_rows.append(preferences_row);
             }
+
+            var members_only_row = new ViewModel.PreferencesRow.Text() {
+                title = _("Private"),
+                text = _("Only invited people can join this room"),
+                property_style = false
+            };
+            model.room.bind_property("members-only", members_only_row, "visible", BindingFlags.SYNC_CREATE);
+            view_model.about_rows.append(members_only_row);
+
+            var open_row = new ViewModel.PreferencesRow.Text() {
+                title = _("Public"),
+                text = _("Anyone can join this room"),
+                property_style = false
+            };
+            open_row.visible = !model.room.members_only && !model.room.password_protected; // TODO live updates
+            view_model.about_rows.append(open_row);
+
+            var password_protected_row = new ViewModel.PreferencesRow.Text() {
+                title = _("Password protected"),
+                text = _("A password is required to enter this room"),
+                property_style = false
+            };
+            model.room.bind_property("password-protected", password_protected_row, "visible", BindingFlags.SYNC_CREATE);
+            view_model.about_rows.append(password_protected_row);
+
+            var moderated_row = new ViewModel.PreferencesRow.Text() {
+                title = _("Moderated"),
+                text = _("Writing messages requires voice permission"),
+                property_style = false
+            };
+            model.room.bind_property("moderated", moderated_row, "visible", BindingFlags.SYNC_CREATE);
+            view_model.about_rows.append(moderated_row);
         }
     }
 

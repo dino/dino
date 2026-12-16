@@ -13,6 +13,7 @@ namespace Dino.Ui.ViewModel.PreferencesRow {
     }
 
     public class Text : Any {
+        public bool property_style { get; set; default = true; }
         public string text { get; set; }
     }
 
