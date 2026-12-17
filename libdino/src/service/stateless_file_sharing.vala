@@ -58,6 +58,12 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
 
         conversation.last_active = file_transfer.time;
         file_manager.received_file(file_transfer, conversation);
+
+        if (sources != null) {
+            if (file_manager.is_sender_trustworthy(file_transfer, conversation) && file_transfer.size < 5000000 && file_transfer.size > 0 ) {
+                file_manager.download_file(file_transfer);
+            }
+        }
     }
 
     public void on_received_sources(Jid from, Conversation conversation, string attach_to_message_id, string? attach_to_file_id, Gee.List<Xep.StatelessFileSharing.Source> sources) {
