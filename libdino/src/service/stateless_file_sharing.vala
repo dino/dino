@@ -59,8 +59,6 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
         conversation.last_active = file_transfer.time;
         file_manager.received_file(file_transfer, conversation);
 
-        // Download right away when the announcement already names where the file is,
-        // as is done when the sources arrive in a later message.
         if (sources != null && !sources.is_empty && file_manager.is_sender_trustworthy(file_transfer, conversation) && file_transfer.state == FileTransfer.State.NOT_STARTED && file_transfer.size > 0 && file_transfer.size < 5000000) {
             file_manager.download_file.begin(file_transfer);
         }
