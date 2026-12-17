@@ -59,8 +59,10 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
         conversation.last_active = file_transfer.time;
         file_manager.received_file(file_transfer, conversation);
 
-        if (sources != null && !sources.is_empty && file_manager.is_sender_trustworthy(file_transfer, conversation) && file_transfer.state == FileTransfer.State.NOT_STARTED && file_transfer.size > 0 && file_transfer.size < 5000000) {
-            file_manager.download_file.begin(file_transfer);
+        if (sources != null) {
+            if (file_manager.is_sender_trustworthy(file_transfer, conversation) && file_transfer.size < 5000000 && file_transfer.size > 0 ) {
+                file_manager.download_file(file_transfer);
+            }
         }
     }
 
