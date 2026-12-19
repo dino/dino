@@ -14,6 +14,14 @@ namespace Dino.Util {
         }
     }
 
+    public static string get_stanza_type_for_conversation(Conversation conversation) {
+        if (conversation.type_ == Conversation.Type.GROUPCHAT) {
+            return Xmpp.MessageStanza.TYPE_GROUPCHAT;
+        } else {
+            return Xmpp.MessageStanza.TYPE_CHAT;
+        }
+    }
+
     public static Conversation.Type get_conversation_type_for_message(Message message) {
         switch (message.type_) {
             case Entities.Message.Type.CHAT:

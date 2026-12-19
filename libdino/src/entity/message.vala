@@ -341,11 +341,18 @@ public class Message : Object {
                 .perform();
         }
 
-        if (sp.get_name() == "message-occupant-id" && occupant_db_id != -1) {
-            db.message_occupant_id.upsert()
-                .value(db.message_occupant_id.occupant_id, occupant_db_id, true)
-                .value(db.message_occupant_id.message_id, id)
-                .perform();
+        if (sp.get_name() == "occupant-db-id" && occupant_db_id != -1) {
+            // TODO replace with upsert once database has the necessary constraint
+            if (
+                db.message_occupant_id.select()
+                .with(db.message_occupant_id.message_id, "=", id)
+                .count() == 0
+            ) {
+                db.message_occupant_id.insert()
+                        .value(db.message_occupant_id.message_id, id)
+                        .value(db.message_occupant_id.occupant_id, occupant_db_id)
+                        .perform();
+            }
         }
     }
 

@@ -105,6 +105,7 @@ public class Database : Qlite.Database {
         }
     }
 
+    // TODO: unique index for message_id / make message_id primary key, drop message_id_occupant_id
     public class MessageOccupantId : Table {
         public Column<int> id = new Column.Integer("id") { primary_key = true, auto_increment = true };
         public Column<int> message_id = new Column.Integer("message_id") { not_null = true };

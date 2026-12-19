@@ -59,7 +59,7 @@ public class Dino.StatelessFileSharing : StreamInteractionModule, Object {
     }
 
     public async void attach_source(FileTransfer file_transfer, Conversation conversation, string http_url, string to_sfs_id) {
-        MessageStanza stanza = new MessageStanza() { to = conversation.counterpart, type_ = conversation.type_ == GROUPCHAT ? MessageStanza.TYPE_GROUPCHAT : MessageStanza.TYPE_CHAT };
+        MessageStanza stanza = new MessageStanza() { to = conversation.counterpart, type_ = Util.get_stanza_type_for_conversation(conversation) };
         stanza.body = http_url;
         Xep.OutOfBandData.add_url_to_message(stanza, http_url);
         var sources = new ArrayList<Xep.StatelessFileSharing.Source>();

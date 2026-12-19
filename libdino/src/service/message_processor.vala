@@ -440,11 +440,7 @@ public class MessageProcessor : StreamInteractionModule, Object {
         MessageStanza new_message = new MessageStanza(message.stanza_id);
         new_message.to = message.counterpart;
         new_message.body = message.body;
-        if (conversation.type_ == Conversation.Type.GROUPCHAT) {
-            new_message.type_ = MessageStanza.TYPE_GROUPCHAT;
-        } else {
-            new_message.type_ = MessageStanza.TYPE_CHAT;
-        }
+        new_message.type_ = Util.get_stanza_type_for_conversation(conversation);
 
         if (message.quoted_item_id != 0) {
             ContentItem? quoted_content_item = stream_interactor.get_module(ContentItemStore.IDENTITY).get_item_by_id(conversation, message.quoted_item_id);

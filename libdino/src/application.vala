@@ -62,7 +62,7 @@ public interface Application : GLib.Application {
         Replies.start(stream_interactor, db);
         FallbackBody.start(stream_interactor, db);
         ContactModels.start(stream_interactor);
-        MessageDeletion.start(stream_interactor, db);
+        MessageDeletion.start(stream_interactor);
         StatelessFileSharing.start(stream_interactor, db);
         MucModels.start(stream_interactor, db);
 

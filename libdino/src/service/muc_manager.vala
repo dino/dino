@@ -548,6 +548,7 @@ public class MucManager : StreamInteractionModule, Object {
                 own_occupant_ids[account] = new HashMap<Jid, string>(Jid.hash_bare_func, Jid.equals_bare_func);
             }
             own_occupant_ids[account][jid] = occupant_id;
+            stream_interactor.get_module(OccupantIdStore.IDENTITY).cache_occupant_id(account, occupant_id, jid);
         });
     }
 
@@ -808,36 +809,32 @@ public class MucManager : StreamInteractionModule, Object {
             this.stream_interactor = stream_interactor;
         }
 
-        public override async bool run(Entities.Message message, Xmpp.MessageStanza stanza, Conversation conversation) {
+        public override async bool run(Entities.Message new_message, Xmpp.MessageStanza stanza, Conversation conversation) {
             if (conversation.type_ != Conversation.Type.GROUPCHAT) return false;
             XmppStream stream = stream_interactor.get_stream(conversation.account);
             if (stream == null) return false;
+
+            // If the message is a reflection message from ourselves, use the existing message. Else use the new message.
+            Entities.Message message = new_message;
+            Jid? own_muc_jid = stream_interactor.get_module(MucManager.IDENTITY).get_own_jid(message.counterpart.bare_jid, conversation.account);
+            if (stanza.id != null && own_muc_jid != null && message.from.equals(own_muc_jid)) {
+                Entities.Message? existing_message = stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_stanza_id(stanza.id, conversation);
+                if (existing_message != null) {
+                    // This is a message from us (message reflection). Write the information added by the server into the existing message
+                    message = existing_message;
+
+                    message.server_id = new_message.server_id;
+                    message.occupant_db_id = new_message.occupant_db_id;
+                }
+
+                message.marked = Message.Marked.RECEIVED;
+            }
+
             if (Xep.DelayedDelivery.MessageFlag.get_flag(stanza) == null) {
                 Jid? real_jid = stream.get_flag(Xep.Muc.Flag.IDENTITY).get_real_jid(message.counterpart);
                 if (real_jid != null && !real_jid.equals(message.counterpart)) {
                     message.real_jid = real_jid.bare_jid;
                 }
-            }
-
-            string? occupant_id = Xep.OccupantIds.get_occupant_id(stanza.stanza);
-            if (occupant_id != null) {
-                message.occupant_db_id = stream_interactor.get_module(OccupantIdStore.IDENTITY)
-                        .cache_occupant_id(conversation.account, occupant_id, message.from);
-            }
-
-            Jid? own_muc_jid = stream_interactor.get_module(MucManager.IDENTITY).get_own_jid(message.counterpart.bare_jid, conversation.account);
-            if (stanza.id != null && own_muc_jid != null && message.from.equals(own_muc_jid)) {
-                Entities.Message? m = stream_interactor.get_module(MessageStorage.IDENTITY).get_message_by_stanza_id(stanza.id, conversation);
-                if (m != null) {
-                    // For own messages from this device (msg is a duplicate)
-                    m.marked = Message.Marked.RECEIVED;
-                    string? server_id = Xep.UniqueStableStanzaIDs.get_stanza_id(stanza, m.counterpart.bare_jid);
-                    if (server_id != null) {
-                        m.server_id = server_id;
-                    }
-                }
-                // For own messages from other devices (msg is not a duplicate msg)
-                message.marked = Message.Marked.RECEIVED;
             }
 
             return false;

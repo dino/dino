@@ -74,7 +74,7 @@ namespace Dino.Ui {
             if (delete_for_everyone) {
                 stream_interactor.get_module(MessageDeletion.IDENTITY).delete_globally(conversation, content_item);
             } else {
-                stream_interactor.get_module(MessageDeletion.IDENTITY).delete_locally(conversation, content_item, conversation.account.bare_jid);
+                stream_interactor.get_module(MessageDeletion.IDENTITY).delete_locally(conversation, content_item);
             }
         };
         return action;

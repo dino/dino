@@ -279,7 +279,7 @@ public class ChatInteraction : StreamInteractionModule, Object {
 
         XmppStream? stream = stream_interactor.get_stream(conversation.account);
         if (stream != null) {
-            string message_type = conversation.type_ == Conversation.Type.GROUPCHAT ? Xmpp.MessageStanza.TYPE_GROUPCHAT : Xmpp.MessageStanza.TYPE_CHAT;
+            string message_type = Util.get_stanza_type_for_conversation(conversation);
             stream.get_module(Xep.ChatStateNotifications.Module.IDENTITY).send_state(stream, conversation.counterpart, message_type, state);
         }
     }
