@@ -64,6 +64,7 @@ public class Account : Object {
                 .value(db.account.alias, alias)
                 .value(db.account.enabled, enabled)
                 .value(db.account.roster_version, roster_version)
+                .value(db.account.user_agent_id, user_agent_id)
                 .perform();
 
         notify.connect(on_update);
