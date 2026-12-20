@@ -3,10 +3,10 @@ namespace Xmpp.Xep.Replies {
     public const string NS_URI = "urn:xmpp:reply:0";
 
     public class ReplyTo {
-        public Jid to_jid { get; set; }
+        public Jid? to_jid { get; set; }
         public string to_message_id { get; set; }
 
-        public ReplyTo(Jid to_jid, string to_message_id) {
+        public ReplyTo(Jid? to_jid, string to_message_id) {
             this.to_jid = to_jid;
             this.to_message_id = to_message_id;
         }
@@ -25,9 +25,8 @@ namespace Xmpp.Xep.Replies {
         if (reply_node == null) return null;
 
         string? to_str = reply_node.get_attribute("to");
-        if (to_str == null) return null;
         try {
-            Jid to_jid = Jid.from_string(to_str);
+            Jid? to_jid = to_str == null ? null : Jid.from_string(to_str);
 
             string? id = reply_node.get_attribute("id");
             if (id == null) return null;
