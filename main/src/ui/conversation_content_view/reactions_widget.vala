@@ -121,8 +121,8 @@ public class ReactionsWidget : Grid {
     public signal void emoji_picked(string emoji);
     public signal void emoji_clicked(string emoji);
 
-    private HashMap<string, weak Label> reaction_counts = new HashMap<string, weak Label>();
-    private HashMap<string, weak Button> reaction_buttons = new HashMap<string, weak Button>();
+    private WeakMap<string, Label> reaction_counts = new WeakMap<string, Label>();
+    private WeakMap<string, Button> reaction_buttons = new WeakMap<string, Button>();
     private unowned MenuButton add_button;
 
     construct {
@@ -208,7 +208,19 @@ public class ReactionsWidget : Grid {
     }
 
     public void remove_reaction(string reaction) {
+        var next_sibling = reaction_buttons[reaction].get_next_sibling();
         reaction_buttons[reaction].unparent();
+
+        while (next_sibling != null) {
+            var child = (GridLayoutChild) layout_manager.get_layout_child(next_sibling);
+            if (child.column == 0) {
+                child.row = child.row - 1;
+                child.column = 9;
+            } else {
+                child.column = child.column - 1;
+            }
+            next_sibling = next_sibling.get_next_sibling();
+        }
     }
 }
 
