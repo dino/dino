@@ -17,17 +17,18 @@ namespace Xmpp.Xep.MessageStyling {
             MatchInfo quote_match_info;
             quote_regex.match(s, 0, out quote_match_info);
             if (quote_match_info.matches()) {
+                // fetch_pos() returns byte positions, but markup positions are counted in characters
                 int start, end;
                 quote_match_info.fetch_pos(0, out start, out end);
 
                 result_markups.add(new Xep.MessageMarkup.BlockQuote() {
-                    start_char = offset + start,
-                    end_char = offset + end
+                    start_char = offset + s.char_count(start),
+                    end_char = offset + s.char_count(end)
                 });
 
                 parse_markup_rec(result_markups, offset, s[0:start], parse_text_markup, parse_quotes);
-                parse_markup_rec(result_markups, offset + start + gt.length, s[start + gt.length:end], parse_text_markup, parse_quotes);
-                parse_markup_rec(result_markups, offset + end, s[end:s.length], parse_text_markup, parse_quotes);
+                parse_markup_rec(result_markups, offset + s.char_count(start + gt.length), s[start + gt.length:end], parse_text_markup, parse_quotes);
+                parse_markup_rec(result_markups, offset + s.char_count(end), s[end:s.length], parse_text_markup, parse_quotes);
                 return;
             }
         }
@@ -48,6 +49,7 @@ namespace Xmpp.Xep.MessageStyling {
                     MatchInfo match_info;
                     regex.match(s, 0, out match_info);
                     if (match_info.matches()) {
+                        // fetch_pos() returns byte positions, but markup positions are counted in characters
                         int start, end;
                         match_info.fetch_pos(2, out start, out end);
 
@@ -55,13 +57,13 @@ namespace Xmpp.Xep.MessageStyling {
                         used_span_types.add(span_types[i]);
                         result_markups.add(new Xep.MessageMarkup.Span() {
                             types = used_span_types,
-                            start_char = offset + start,
-                            end_char = offset + end
+                            start_char = offset + s.char_count(start),
+                            end_char = offset + s.char_count(end)
                         });
 
                         parse_markup_rec(result_markups, offset, s[0:start-1], parse_text_markup, false);
-                        parse_markup_rec(result_markups, offset + start, s[start:end], parse_text_markup, false);
-                        parse_markup_rec(result_markups, offset + end + 1, s[end+1:s.length], parse_text_markup, false);
+                        parse_markup_rec(result_markups, offset + s.char_count(start), s[start:end], parse_text_markup, false);
+                        parse_markup_rec(result_markups, offset + s.char_count(end + 1), s[end+1:s.length], parse_text_markup, false);
                         return;
                     }
                 } catch (RegexError e) {

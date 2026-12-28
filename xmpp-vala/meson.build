@@ -162,6 +162,7 @@ test_sources = [
     'tests/jid.vala',
     'tests/stanza.vala',
     'tests/color.vala',
+    'tests/message_styling.vala',
     'tests/util.vala',
     'tests/weak_map.vala',
 ]
